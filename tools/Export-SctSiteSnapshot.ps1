@@ -164,9 +164,19 @@ Write-Section '07-site-definition.txt' 'SMS_SCI_SiteDefinition and other single 
         try {
             foreach ($row in (Get-Rows "SELECT * FROM $class")) {
                 $parts = @()
+                # These rows are "name of a setting" + "its value" pairs. The setting's name is in PropertyName
+                # or PropertyListName, so the secret test has to look at that name too, not only at the
+                # column name (fault found on the first live run: certificate hashes were written out).
+                $settingName = ''
+                foreach ($nameColumn in @('PropertyName', 'PropertyListName')) {
+                    $c = $row.CimInstanceProperties[$nameColumn]
+                    if ($c -and $c.Value) { $settingName = [string]$c.Value }
+                }
                 foreach ($p in $row.CimInstanceProperties) {
                     if ($p.Name -in @('Props', 'PropLists', 'AddressScheduleEnabled', 'UsageSchedule', 'RateLimitingSchedule')) { continue }
-                    $v = Format-Value $p.Name $p.Value
+                    $testName = $p.Name
+                    if ($p.Name -in @('Value', 'Value1', 'Value2', 'Values')) { $testName = "$settingName $($p.Name)" }
+                    $v = Format-Value $testName $p.Value
                     if ($v -ne '') { $parts += "$($p.Name)=$v" }
                 }
                 '   ' + ($parts -join ' | ')
@@ -188,7 +198,8 @@ $dataClasses = @('SMS_R_System', 'SMS_R_User', 'SMS_Collection', 'SMS_Applicatio
 Write-Section '08-counts-and-samples.txt' 'Row count of each data class, and its first row (values cut, secrets hidden, lazy properties show empty)' {
     foreach ($class in $dataClasses) {
         try {
-            $rows = Get-Rows "SELECT * FROM $class"
+            # @( ) matters: under strict mode a single row, or none, has no Count (fault found on the first live run).
+            $rows = @(Get-Rows "SELECT * FROM $class")
             "== $class : $($rows.Count) row(s)"
             $first = $rows | Select-Object -First 1
             if ($first) {

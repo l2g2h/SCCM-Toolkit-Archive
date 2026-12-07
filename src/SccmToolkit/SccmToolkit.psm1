@@ -92,15 +92,34 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.OPS.005'; Command = 'Test-SctContentDistribution'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SRV.001'; Command = 'Test-SctSiteServerDisk'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SRV.002'; Command = 'Test-SctSiteServerAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
+    # Added in 0.12.0, written from the names a live 2603 site showed (tools/Export-SctSiteSnapshot.ps1).
+    [pscustomobject]@{ Id = 'SCT.SEC.005'; Command = 'Test-SctClientCommunication'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLIENT.004'; Command = 'Test-SctUpdateBasedClientInstall'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.ACCT.002'; Command = 'Test-SctDiscoveryAccount'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.SUP.003'; Command = 'Test-SctUpdatePointConnection'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.JOIN.002'; Command = 'Test-SctCloudClientSetting'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.SITE.003'; Command = 'Test-SctMaintenanceTask'; Priority = 'Low'; DataSource = 'Documented' }
 )
 
 # Checks that have been compared with the console on a live site, and the Configuration Manager version of
 # that site. "Verified" is a different thing from DataSource: DataSource says whether Microsoft documents what
 # a check reads; Verified says someone has seen the check give the right answer on a real site.
-# EMPTY ON PURPOSE as of 0.8.0: nothing has been run against a live site yet.
+# A check goes in here only after its result was compared with the Configuration Manager console on a live
+# site and matched. Running without an error is not enough.
 # To mark a check verified, add a line such as:   'SCT.SITE.001' = '2509'
 # and remove its line from docs/07-status-and-roadmap.md in the same pull request.
 $script:SctVerifiedTable = @{
+    # 2026-12-07, lab site on 2603: Monitoring > Component Status showed the same one critical and eight
+    # warning components the check named.
+    'SCT.OPS.001' = '2603'
+    # 2026-12-07, lab site on 2603: site Properties > Communication Security showed "HTTPS or EHTTP",
+    # revocation list check ticked, PKI client certificate not ticked: what the check read from the value 1248.
+    'SCT.SEC.005' = '2603'
+    # 2026-12-07, lab site on 2603: Client Push Installation Properties showed automatic push ticked and
+    # NTLM fallback not ticked (the check had the second one backwards until this comparison), and the one
+    # push account the check listed.
+    'SCT.CLIENT.001' = '2603'
+    'SCT.CLIENT.003' = '2603'
 }
 
 # What each check needs beyond reading the SMS Provider. A check that is not listed needs only the provider.
@@ -452,7 +471,8 @@ function Test-SctClientPush {
     .DESCRIPTION
     Check SCT.CLIENT.001.
     READS: SMS_SCI_SCProperty for item type SMS_DISCOVERY_DATA_MANAGER: property SETTINGS (Value1 = Active means
-    automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = Kerberos only; anything else allows NTLM fallback).
+    automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = NTLM fallback allowed; 2 = not allowed; any other
+    value = unknown).
     DECIDES: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Investigate when the
     setting is not found.
     WHY: automatic push reinstalls clients you remove during a cutover, and push with NTLM fallback is a known
@@ -468,7 +488,10 @@ function Test-SctClientPush {
     .OUTPUTS
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    NOT VERIFIED: both property names and the value 3 are not documented by Microsoft.
+    VERIFIED on 2603: Active and the value 2 were compared with the console (automatic push ticked, NTLM
+    fallback not ticked) and matched. Until 0.12.0 the check read the value the wrong way round and reported
+    fallback as allowed on that site. The value 3 (fallback allowed) was not seen on a live site; it is taken
+    from what community tools read. Neither property is documented by Microsoft.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation
     #>
@@ -488,11 +511,14 @@ function Test-SctClientPush {
         return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary 'The client push setting was not found in the site control data.'
     }
-    # NOT VERIFIED on a live site: 'Active' and the value 3 (Kerberos only) are what this check expects.
-    # $ntlmFallback stays $null (unknown) when the property is missing.
+    # 3 = fallback to NTLM allowed, 2 = not allowed (2 confirmed against the console on 2603).
+    # $ntlmFallback stays $null (unknown) when the property is missing or holds another value.
     $autoPush = ([string]$settings.Value1 -eq 'Active')
     $ntlmFallback = $null
-    if ($kerberos) { $ntlmFallback = ([int]$kerberos.Value -ne 3) }
+    if ($kerberos) {
+        if ([int]$kerberos.Value -eq 3) { $ntlmFallback = $true }
+        elseif ([int]$kerberos.Value -eq 2) { $ntlmFallback = $false }
+    }
     $data = [pscustomobject]@{ AutomaticClientPush = $autoPush; NtlmFallbackAllowed = $ntlmFallback }
     if ($autoPush) {
         $status = 'Warning'; $summary = 'Automatic site-wide client push is on. It reinstalls removed clients and must be off before a cutover.'
@@ -909,8 +935,10 @@ function Test-SctDiscoveryMethod {
     Lists which Active Directory and network discovery methods are enabled.
     .DESCRIPTION
     Check SCT.DISC.001.
-    READS: SMS_SCI_Component rows whose name contains DISCOVERY; for each known method, property SETTINGS
-    (Value1 = ACTIVE means enabled). Known methods: System, User, Group and Forest discovery, Network Discovery.
+    READS: SMS_SCI_Component rows whose name contains DISCOVERY; for System, User, Group and Forest discovery,
+    property SETTINGS (Value1 = ACTIVE means enabled); for Network Discovery, property "Discovery Enabled"
+    (Value1 = TRUE means enabled). Heartbeat Discovery is read from SMS_SCI_ClientConfig, item
+    "Client Properties", property "Enable Heartbeat DDR" (Value = 1 means enabled).
     DECIDES: always Info, listing the enabled methods. Investigate when no discovery component is found.
     WHY: discovery keeps creating device records from Active Directory. It has to be off before decommission and
     it shows how much the site still depends on AD DS.
@@ -925,7 +953,9 @@ function Test-SctDiscoveryMethod {
     .OUTPUTS
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    NOT VERIFIED: the setting name and value. Heartbeat Discovery is not covered (its setting name is unknown).
+    NOT VERIFIED against the console. All setting names and values were seen on a live 2603 site (0.12.0);
+    before that, Network Discovery was read from the wrong property and Heartbeat Discovery was not covered.
+    Heartbeat Discovery is how clients report that they are alive; it is expected to be on while clients exist.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery
     #>
@@ -937,14 +967,15 @@ function Test-SctDiscoveryMethod {
     )
     $id = 'SCT.DISC.001'; $name = 'Discovery methods that are enabled'; $area = 'Discovery'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery'
-    # Component name in the site control data -> the name the console shows. Heartbeat Discovery is missing
-    # on purpose: its setting is stored differently and the name is not known yet.
+    # Component name in the site control data -> the name the console shows. Network Discovery keeps its
+    # switch in another property than the Active Directory methods; Heartbeat Discovery is a client setting
+    # and is read further down.
     $known = @(
         @{ Component = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Method = 'Active Directory System Discovery' }
         @{ Component = 'SMS_AD_USER_DISCOVERY_AGENT'; Method = 'Active Directory User Discovery' }
         @{ Component = 'SMS_AD_SECURITY_GROUP_DISCOVERY_AGENT'; Method = 'Active Directory Group Discovery' }
         @{ Component = 'SMS_AD_FOREST_DISCOVERY_MANAGER'; Method = 'Active Directory Forest Discovery' }
-        @{ Component = 'SMS_NETWORK_DISCOVERY'; Method = 'Network Discovery' }
+        @{ Component = 'SMS_NETWORK_DISCOVERY'; Method = 'Network Discovery'; Property = 'Discovery Enabled'; OnValue = 'TRUE' }
     )
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName LIKE '%DISCOVERY%'" -f $SiteCode))
@@ -952,10 +983,19 @@ function Test-SctDiscoveryMethod {
     foreach ($entry in $known) {
         $component = $components | Where-Object { $_.ComponentName -eq $entry.Component } | Select-Object -First 1
         if (-not $component) { continue }   # not every site has every method's component
-        $setting = @($component.Props) | Where-Object { $_ -and $_.PropertyName -eq 'SETTINGS' } | Select-Object -First 1
+        $propertyName = 'SETTINGS'; $onValue = 'ACTIVE'
+        if ($entry.ContainsKey('Property')) { $propertyName = $entry.Property; $onValue = $entry.OnValue }
+        $setting = @($component.Props) | Where-Object { $_ -and $_.PropertyName -eq $propertyName } | Select-Object -First 1
         $enabled = $false
-        if ($setting) { $enabled = ([string]$setting.Value1 -eq 'ACTIVE') }
+        if ($setting) { $enabled = ([string]$setting.Value1 -eq $onValue) }
         $data += [pscustomobject]@{ Method = $entry.Method; Enabled = $enabled }
+    }
+    # Heartbeat Discovery lives with the client configuration, not with the server components.
+    $clientConfig = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_ClientConfig WHERE SiteCode='{0}' AND ItemName='Client Properties'" -f $SiteCode))
+    $heartbeat = Get-SctSciProperty -Item ($clientConfig | Select-Object -First 1) -Name 'Enable Heartbeat DDR'
+    if ($null -ne $heartbeat) {
+        $data += [pscustomobject]@{ Method = 'Heartbeat Discovery'; Enabled = ([int]$heartbeat -ne 0) }
     }
     if ($data.Count -eq 0) {
         return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
@@ -963,7 +1003,7 @@ function Test-SctDiscoveryMethod {
     }
     $enabledNames = @($data | Where-Object { $_.Enabled } | ForEach-Object { $_.Method })
     if ($enabledNames.Count -eq 0) {
-        $summary = 'No Active Directory or network discovery method is enabled.'
+        $summary = 'No discovery method is enabled.'
     }
     else {
         $summary = "Enabled: $($enabledNames -join ', '). Discovery must be turned off before the site is decommissioned."
@@ -2016,6 +2056,416 @@ function Test-SctContentDistribution {
         -Summary "None of the $($rows.Count) distribution point groups reports content errors. $inProgress still in progress."
 }
 
+function Get-SctSciProperty {
+    <#
+    .SYNOPSIS
+    Reads one named property from a site control item (component, client component, role).
+    .DESCRIPTION
+    Site control items carry their settings in an embedded array called Props. Each entry has a PropertyName and
+    three value slots: Value (a number), Value1 and Value2 (text). Which slot holds the setting differs per
+    property, so the caller says which one it wants.
+
+    Returns $null when the item or the property is missing, so a check can tell "not there" from "0".
+
+    Internal: not exported.
+    .PARAMETER Item
+    One row of SMS_SCI_Component, SMS_SCI_ClientComp, SMS_SCI_ClientConfig or SMS_SCI_SysResUse.
+    .PARAMETER Name
+    The PropertyName to look for.
+    .PARAMETER Slot
+    Value, Value1 or Value2. Default: Value.
+    #>
+    [CmdletBinding()]
+    param(
+        $Item,
+        [Parameter(Mandatory = $true)][string] $Name,
+        [ValidateSet('Value', 'Value1', 'Value2')][string] $Slot = 'Value'
+    )
+    if (-not $Item) { return $null }
+    $prop = @($Item.Props) | Where-Object { $_ -and $_.PropertyName -eq $Name } | Select-Object -First 1
+    if (-not $prop) { return $null }
+    $prop.$Slot
+}
+
+function Test-SctClientCommunication {
+    <#
+    .SYNOPSIS
+    Reports how clients are allowed to talk to the site: HTTPS only, Enhanced HTTP, or plain HTTP.
+    .DESCRIPTION
+    Check SCT.SEC.005.
+    READS: SMS_SCI_Component, component SMS_SITE_COMPONENT_MANAGER, property IISSSLState (a number made of
+    flags), and SMS_SCI_SysResUse rows for management points and distribution points, property SslState.
+    The flags are read as: 1024 = Enhanced HTTP (the site makes its own certificates for HTTP site systems);
+    64 or 128 = HTTP connections are allowed; 32 = clients check the certificate revocation list;
+    256 = clients use a PKI certificate when they have one. No HTTP flag and no 1024 = HTTPS only.
+    DECIDES: always Info. Investigate when the component or the property is missing.
+    WHY: Microsoft has deprecated plain HTTP client communication. A site on HTTP without Enhanced HTTP should be
+    moved before any other project work, and cloud management gateway and co-management features depend on
+    HTTPS or Enhanced HTTP.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctClientCommunication -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    VERIFIED on 2603 for one value: 1248 was compared with the console (HTTPS or EHTTP, revocation list
+    check on, PKI client certificate off) and matched. The meaning of each flag is not documented by Microsoft
+    and is worked out from the values that sites show, so other values (HTTPS only, plain HTTP on older
+    versions) are still unproven. The 2603 console no longer offers plain HTTP at all.
+    The verdict (when is this a Warning or a Fail) is an open decision for the maintainer.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SEC.005'; $name = 'Client communication uses HTTPS or Enhanced HTTP'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_SITE_COMPONENT_MANAGER'" -f $SiteCode))
+    $raw = Get-SctSciProperty -Item ($components | Select-Object -First 1) -Name 'IISSSLState'
+    if ($null -eq $raw) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'The communication security setting (IISSSLState) was not found in the site control data.'
+    }
+    $state = [int]$raw
+    $enhancedHttp = (($state -band 1024) -ne 0)
+    $httpAllowed = (($state -band 192) -ne 0)
+    $checksCrl = (($state -band 32) -ne 0)
+    $usesPki = (($state -band 256) -ne 0)
+    if ($enhancedHttp) { $mode = 'Enhanced HTTP' }
+    elseif ($httpAllowed) { $mode = 'HTTP or HTTPS, without Enhanced HTTP' }
+    else { $mode = 'HTTPS only' }
+
+    # Each management point and distribution point also says whether it runs on HTTPS itself.
+    $roles = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_SysResUse WHERE SiteCode='{0}' AND (RoleName='SMS Management Point' OR RoleName='SMS Distribution Point')" -f $SiteCode))
+    $roleData = @()
+    foreach ($role in $roles) {
+        $ssl = Get-SctSciProperty -Item $role -Name 'SslState'
+        $server = [string]$role.NetworkOSPath -replace '^\\\\', ''
+        $roleData += [pscustomobject]@{ Role = [string]$role.RoleName; Server = $server; Https = ($null -ne $ssl -and [int]$ssl -ne 0) }
+    }
+    $httpsRoles = @($roleData | Where-Object { $_.Https }).Count
+    $data = [pscustomobject]@{
+        Mode         = $mode
+        IisSslState  = $state
+        EnhancedHttp = $enhancedHttp
+        HttpAllowed  = $httpAllowed
+        ChecksCrl    = $checksCrl
+        UsesPkiCert  = $usesPki
+        Roles        = $roleData
+    }
+    $summary = "Site setting: $mode. $httpsRoles of $($roleData.Count) management and distribution point(s) run on HTTPS."
+    if (-not $enhancedHttp -and $httpAllowed) {
+        $summary += ' Plain HTTP client communication is deprecated by Microsoft.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctUpdateBasedClientInstall {
+    <#
+    .SYNOPSIS
+    Reports whether the site publishes the client to WSUS (software update-based client installation).
+    .DESCRIPTION
+    Check SCT.CLIENT.004.
+    READS: SMS_SCI_Component, component SMS_WSUS_CONFIGURATION_MANAGER, property SMSClientDeployment
+    (Value1 = Disabled when off).
+    DECIDES: always Info. Investigate when the component or the property is missing.
+    WHY: with this on, every domain computer that scans against the software update point installs or
+    reinstalls the client by itself. It has to be off before clients are removed, or removed clients come back.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctUpdateBasedClientInstall -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. The property name and the value Disabled were seen on a live 2603 site
+    where the setting is off; the value it has when on was not seen, so anything other than Disabled is
+    reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLIENT.004'; $name = 'Software update-based client installation'; $area = 'Client deployment'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_WSUS_CONFIGURATION_MANAGER'" -f $SiteCode))
+    $raw = Get-SctSciProperty -Item ($components | Select-Object -First 1) -Name 'SMSClientDeployment' -Slot Value1
+    if ($null -eq $raw) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'The software update-based client installation setting was not found in the site control data.'
+    }
+    $enabled = ([string]$raw -ne 'Disabled')
+    $data = [pscustomobject]@{ Enabled = $enabled; Setting = [string]$raw }
+    if ($enabled) {
+        $summary = 'Software update-based client installation is on. Turn it off before clients are removed, or they are reinstalled.'
+    }
+    else {
+        $summary = 'Software update-based client installation is off.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctDiscoveryAccount {
+    <#
+    .SYNOPSIS
+    Lists the accounts that Active Directory discovery methods run as.
+    .DESCRIPTION
+    Check SCT.ACCT.002.
+    READS: SMS_SCI_Component rows whose name contains DISCOVERY; their property lists whose name starts with
+    "AD Accounts:" (one list per search location; the values are the accounts).
+    DECIDES: always Info, listing the accounts. An empty list means discovery runs as the site server's
+    computer account.
+    WHY: each of these is an Active Directory account the site depends on. They are part of what has to be
+    found and retired when the site is decommissioned, and they are often over-privileged.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctDiscoveryAccount -SiteCode CON).Data.Accounts
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. The list name was seen on a live 2603 site. The result holds account
+    names: keep saved results out of public places. The verdict (Warning when accounts exist, as for the
+    network access account?) is an open decision for the maintainer.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.ACCT.002'; $name = 'Active Directory discovery accounts'; $area = 'Accounts'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName LIKE '%DISCOVERY%'" -f $SiteCode))
+    $rows = @()
+    foreach ($component in $components) {
+        $lists = @($component.PropLists) | Where-Object { $_ -and ([string]$_.PropertyListName).StartsWith('AD Accounts:') }
+        foreach ($list in $lists) {
+            foreach ($value in @($list.Values)) {
+                if ($value) { $rows += [pscustomobject]@{ Component = [string]$component.ComponentName; Account = [string]$value } }
+            }
+        }
+    }
+    $accounts = @($rows | ForEach-Object { $_.Account } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ Count = $accounts.Count; Accounts = $accounts; ByComponent = $rows }
+    if ($accounts.Count -eq 0) {
+        $summary = 'No discovery method runs as a named account (discovery, where on, uses the site server computer account).'
+    }
+    else {
+        $summary = "$($accounts.Count) account(s) are used by Active Directory discovery. Retire them at decommission."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctUpdatePointConnection {
+    <#
+    .SYNOPSIS
+    Reports how each software update point connects to WSUS: ports, SSL, and the WSUS database.
+    .DESCRIPTION
+    Check SCT.SUP.003.
+    READS: SMS_SCI_SysResUse rows with RoleName "SMS Software Update Point"; properties SSLWSUS (1 = WSUS
+    requires SSL), WSUSIISPort, WSUSIISSSLPort, UseProxy, and DBServerName (Value2; a name that ends in
+    MICROSOFT##WID means the Windows Internal Database).
+    DECIDES: always Info, one entry per software update point. Info with a count of 0 when there is none.
+    WHY: WSUS without SSL lets a device on the network tamper with update metadata; it is a known attack path
+    against Configuration Manager. The database type matters for WSUS maintenance while the site still runs.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctUpdatePointConnection -SiteCode CON).Data.Points
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. Property names and values were seen on a live 2603 site with SSL off.
+    The verdict (Warning when SSL is off?) is an open decision for the maintainer.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SUP.003'; $name = 'Software update points use SSL to WSUS'; $area = 'Software updates'
+    $source = 'https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl'
+    $roles = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_SysResUse WHERE SiteCode='{0}' AND RoleName='SMS Software Update Point'" -f $SiteCode))
+    $points = @()
+    foreach ($role in $roles) {
+        $database = [string](Get-SctSciProperty -Item $role -Name 'DBServerName' -Slot Value2)
+        $databaseKind = 'SQL Server'
+        if (-not $database) { $databaseKind = 'Unknown' }
+        elseif ($database -like '*##WID*') { $databaseKind = 'Windows Internal Database' }
+        $ssl = Get-SctSciProperty -Item $role -Name 'SSLWSUS'
+        $proxy = Get-SctSciProperty -Item $role -Name 'UseProxy'
+        $points += [pscustomobject]@{
+            Server   = [string]$role.NetworkOSPath -replace '^\\\\', ''
+            Ssl      = ($null -ne $ssl -and [int]$ssl -ne 0)
+            Port     = Get-SctSciProperty -Item $role -Name 'WSUSIISPort'
+            SslPort  = Get-SctSciProperty -Item $role -Name 'WSUSIISSSLPort'
+            UseProxy = ($null -ne $proxy -and [int]$proxy -ne 0)
+            Database = $databaseKind
+        }
+    }
+    $sslCount = @($points | Where-Object { $_.Ssl }).Count
+    $widCount = @($points | Where-Object { $_.Database -eq 'Windows Internal Database' }).Count
+    $data = [pscustomobject]@{ Count = $points.Count; WithSsl = $sslCount; OnInternalDatabase = $widCount; Points = $points }
+    if ($points.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no software update point.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$sslCount of $($points.Count) software update point(s) use SSL to WSUS. $widCount use the Windows Internal Database."
+}
+
+function Test-SctCloudClientSetting {
+    <#
+    .SYNOPSIS
+    Reports the cloud settings in the default client settings: Entra registration, cloud gateway, cloud content.
+    .DESCRIPTION
+    Check SCT.JOIN.002.
+    READS: SMS_SCI_ClientComp, client component "Cloud"; properties AutoAADJoin (automatically register new
+    domain-joined Windows devices with Microsoft Entra ID), AllowCMG (clients may use a cloud management
+    gateway), AllowCloudDP (clients may use cloud distribution points), AutoMDMEnrollment.
+    DECIDES: always Info. Investigate when the component is missing.
+    WHY: Entra registration by the client is one of the ways devices become hybrid joined, which co-management
+    needs. These are the defaults only: custom client settings deployed to collections can override them and
+    are not read by this check.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctCloudClientSetting -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. Property names were seen on a live 2603 site; which console tick box
+    each one stands for is taken from its name. Custom client settings are not covered.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings#cloud-services
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.JOIN.002'; $name = 'Cloud services in the default client settings'; $area = 'Identity'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings#cloud-services'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_ClientComp WHERE SiteCode='{0}' AND ClientComponentName='Cloud'" -f $SiteCode))
+    $component = $components | Select-Object -First 1
+    if (-not $component) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'The cloud services client component was not found in the site control data.'
+    }
+    $on = { param($propertyName) $v = Get-SctSciProperty -Item $component -Name $propertyName; ($null -ne $v -and [int]$v -ne 0) }
+    $data = [pscustomobject]@{
+        RegisterWithEntra    = (& $on 'AutoAADJoin')
+        AllowCloudGateway    = (& $on 'AllowCMG')
+        AllowCloudContent    = (& $on 'AllowCloudDP')
+        AutoMdmEnrollment    = (& $on 'AutoMDMEnrollment')
+    }
+    $words = @{ $true = 'on'; $false = 'off' }
+    $summary = "Default client settings: register devices with Microsoft Entra ID is $($words[$data.RegisterWithEntra]); " +
+        "use of a cloud management gateway is $($words[$data.AllowCloudGateway]); cloud distribution points are $($words[$data.AllowCloudContent]). " +
+        'Custom client settings can override these.'
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctMaintenanceTask {
+    <#
+    .SYNOPSIS
+    Lists the site maintenance tasks and which of them are off.
+    .DESCRIPTION
+    Check SCT.SITE.003.
+    READS: SMS_SCI_SQLTask for the site: TaskName, Enabled, DeleteOlderThan, DaysOfWeek.
+    DECIDES: always Info, with the number of tasks that are on and the names of those that are off.
+    Investigate when no task is returned.
+    WHY: the clean-up tasks decide how many stale device records the site keeps. Tasks that are off (for
+    example the ones that delete inactive or obsolete client records) explain inflated client counts, which
+    matter when the same devices are counted for a migration.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctMaintenanceTask -SiteCode CON).Data.Off
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. A live 2603 site returned 48 tasks. The backup task has its own check,
+    SCT.SITE.002. Which tasks should be on is an open decision for the maintainer; several are off by default.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/reference-for-maintenance-tasks
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SITE.003'; $name = 'Site maintenance tasks'; $area = 'Site'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/reference-for-maintenance-tasks'
+    $tasks = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT ItemName, TaskName, Enabled, DeleteOlderThan, DaysOfWeek FROM SMS_SCI_SQLTask WHERE SiteCode='{0}'" -f $SiteCode))
+    if ($tasks.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'No maintenance task was returned for the site.'
+    }
+    $rows = @($tasks | ForEach-Object {
+            $taskName = [string]$_.TaskName
+            if (-not $taskName) { $taskName = [string]$_.ItemName }
+            [pscustomobject]@{ Task = $taskName; Enabled = [bool]$_.Enabled; DeleteOlderThanDays = $_.DeleteOlderThan }
+        } | Sort-Object Task)
+    $off = @($rows | Where-Object { -not $_.Enabled } | ForEach-Object { $_.Task })
+    $data = [pscustomobject]@{ Count = $rows.Count; On = ($rows.Count - $off.Count); Off = $off; Tasks = $rows }
+    if ($off.Count -eq 0) {
+        $summary = "All $($rows.Count) maintenance tasks are on."
+    }
+    else {
+        $summary = "$($rows.Count - $off.Count) of $($rows.Count) maintenance tasks are on. Off: $($off -join '; ')."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
 function Test-SctAccess {
     <#
     .SYNOPSIS
@@ -2524,5 +2974,7 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctCloudManagementGateway, Test-SctPxePassword, Test-SctBootImageCommandSupport, Test-SctAdministrator,
     Test-SctForest, Test-SctComponentStatus, Test-SctSiteSystemStatus, Test-SctUpdateSync, Test-SctBoundaryWithoutGroup,
     Test-SctAccess, Test-SctSiteServerDisk, Test-SctSiteServerAdministrator,
+    Test-SctClientCommunication, Test-SctUpdateBasedClientInstall, Test-SctDiscoveryAccount, Test-SctUpdatePointConnection,
+    Test-SctCloudClientSetting, Test-SctMaintenanceTask,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport

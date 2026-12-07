@@ -1,6 +1,22 @@
 # Changelog
 
-Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
+Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
+
+## 0.12.0 (2026-12-07)
+
+Written from a read-only snapshot of a live 2603 site. The module now has 39 checks.
+
+- **First four checks verified against the console**: SCT.OPS.001 (component status), SCT.SEC.005 (communication security), SCT.CLIENT.001 (client push) and SCT.CLIENT.003 (push accounts). `Get-SctCheck` and the reports show them as verified on 2603.
+- **SCT.CLIENT.001 had NTLM fallback backwards.** The value 3 means fallback is allowed and 2 means it is not. The check treated 3 as Kerberos-only, so it warned about NTLM on sites where fallback is off and stayed quiet where it is on. Found by comparing with the console; rerun it on any site assessed with an earlier version.
+- SCT.DISC.001 discovery methods: Network Discovery is read from its own property (`Discovery Enabled`), and Heartbeat Discovery is now included.
+- New SCT.SEC.005 `Test-SctClientCommunication`: HTTPS only, Enhanced HTTP or plain HTTP, the revocation list and PKI client certificate options, and which management and distribution points run on HTTPS.
+- New SCT.CLIENT.004 `Test-SctUpdateBasedClientInstall`: whether the site publishes the client to WSUS.
+- New SCT.ACCT.002 `Test-SctDiscoveryAccount`: the accounts Active Directory discovery runs as.
+- New SCT.SUP.003 `Test-SctUpdatePointConnection`: SSL to WSUS, ports, proxy and the WSUS database type for each software update point.
+- New SCT.JOIN.002 `Test-SctCloudClientSetting`: the cloud services switches in the default client settings (Entra registration, cloud management gateway, cloud distribution points).
+- New SCT.SITE.003 `Test-SctMaintenanceTask`: the maintenance tasks and which are off.
+- All six new checks report **Info** (facts only). Whether any of them should warn or fail is a decision for the maintainer and is not built.
+- Snapshot tool: values in name-and-value rows are now hidden by the setting's name (certificate hashes were written to file 07), and classes with no row or one row show a count instead of "FAILED".
 
 ## 0.11.1 (2026-12-07)
 

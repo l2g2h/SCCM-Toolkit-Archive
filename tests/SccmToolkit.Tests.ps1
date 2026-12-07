@@ -57,30 +57,42 @@ Describe 'Test-SctCoManagement' {
 }
 
 Describe 'Test-SctClientPush' {
-    It 'passes when automatic push is off and Kerberos is required' {
-        Mock -ModuleName SccmToolkit Get-SctCimData {
-            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
-            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 3; Value1 = '' }
-        }
-        $r = Test-SctClientPush -SiteCode CON
-        $r.Status | Should -Be 'Pass'
-        $r.Data.NtlmFallbackAllowed | Should -BeFalse
-    }
-    It 'warns when automatic push is on' {
-        Mock -ModuleName SccmToolkit Get-SctCimData {
-            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Active' }
-            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 3; Value1 = '' }
-        }
-        (Test-SctClientPush -SiteCode CON).Status | Should -Be 'Warning'
-    }
-    It 'warns when NTLM fallback is allowed' {
+    It 'passes when automatic push is off and NTLM fallback is not allowed (value 2)' {
         Mock -ModuleName SccmToolkit Get-SctCimData {
             [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
             [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 2; Value1 = '' }
         }
         $r = Test-SctClientPush -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $r.Data.NtlmFallbackAllowed | Should -BeFalse
+    }
+    It 'warns when automatic push is on, without mentioning NTLM when fallback is off (the lab site, as the console shows it)' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Active' }
+            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 2; Value1 = '' }
+        }
+        $r = Test-SctClientPush -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.NtlmFallbackAllowed | Should -Be $false
+        $r.Summary | Should -Not -Match 'NTLM'
+    }
+    It 'warns when NTLM fallback is allowed (value 3)' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
+            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 3; Value1 = '' }
+        }
+        $r = Test-SctClientPush -SiteCode CON
         $r.Status | Should -Be 'Warning'
         $r.Summary | Should -Match 'NTLM'
+    }
+    It 'leaves NTLM fallback unknown for a value it does not know' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
+            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 0; Value1 = '' }
+        }
+        $r = Test-SctClientPush -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $null -eq $r.Data.NtlmFallbackAllowed | Should -Be $true
     }
     It 'returns Investigate when the setting is missing' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -307,7 +319,7 @@ Describe 'Test-SctDiscoveryMethod' {
         Mock -ModuleName SccmToolkit Get-SctCimData {
             [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'INACTIVE' }) }
         }
-        (Test-SctDiscoveryMethod -SiteCode CON).Summary | Should -Match 'No Active Directory or network discovery'
+        (Test-SctDiscoveryMethod -SiteCode CON).Summary | Should -Match 'No discovery method is enabled'
     }
     It 'returns Investigate when no discovery component is returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -569,8 +581,9 @@ Describe 'Verified marker' {
         $checks = @(Get-SctCheck)
         $checks.Count | Should -BeGreaterThan 20
         @($checks | Where-Object { $null -eq $_.Verified }).Count | Should -Be 0
-        # Nothing has been verified yet. When the first check is, change this expectation with it.
-        @($checks | Where-Object { $_.Verified }).Count | Should -Be 0
+        # Four so far, all compared with the console on a 2603 lab site. Change this with the table.
+        @($checks | Where-Object { $_.Verified } | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('SCT.CLIENT.001', 'SCT.CLIENT.003', 'SCT.OPS.001', 'SCT.SEC.005')
+        ($checks | Where-Object { $_.Id -eq 'SCT.OPS.001' }).VerifiedOn | Should -Be '2603'
     }
     It 'is carried on a result row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ BoundaryID = 1; GroupCount = 1 } }
@@ -903,5 +916,196 @@ Describe 'A check that breaks during a run' {
         $row.Name | Should -Be 'Boot images have command support off'
         $row.Area | Should -Be 'Security'
         $row.Summary | Should -Match 'Generic failure'
+    }
+}
+
+# ---- Checks added in 0.12.0. The rows below copy the shapes a live 2603 site returned; names are Contoso. ----
+Describe 'Test-SctDiscoveryMethod with Heartbeat and Network Discovery' {
+    It 'reads Network Discovery from its own property and Heartbeat Discovery from the client configuration' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SCI_ClientConfig') {
+                return [pscustomobject]@{ ItemName = 'Client Properties'; Props = @([pscustomobject]@{ PropertyName = 'Enable Heartbeat DDR'; Value = 1; Value1 = 'REG_DWORD' }) }
+            }
+            [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'INACTIVE' }) }
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'Discovery Enabled'; Value = 0; Value1 = 'TRUE' }) }
+        }
+        $r = Test-SctDiscoveryMethod -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        ($r.Data | Where-Object Method -eq 'Network Discovery').Enabled | Should -Be $true
+        ($r.Data | Where-Object Method -eq 'Heartbeat Discovery').Enabled | Should -Be $true
+        ($r.Data | Where-Object Method -eq 'Active Directory System Discovery').Enabled | Should -Be $false
+        $r.Summary | Should -Match 'Heartbeat Discovery'
+    }
+    It 'leaves Heartbeat Discovery out when the client configuration is not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SCI_ClientConfig') { return }
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'Discovery Enabled'; Value = 0; Value1 = 'FALSE' }) }
+        }
+        $r = Test-SctDiscoveryMethod -SiteCode CON
+        @($r.Data | Where-Object Method -eq 'Heartbeat Discovery').Count | Should -Be 0
+        $r.Summary | Should -Match 'No discovery method is enabled'
+    }
+}
+
+Describe 'Test-SctClientCommunication' {
+    BeforeAll {
+        function New-CommRows([int] $State, [int] $MpSsl) {
+            @{
+                Component = [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'IISSSLState'; Value = $State }) }
+                Roles     = @(
+                    [pscustomobject]@{ RoleName = 'SMS Management Point'; NetworkOSPath = '\\CM01.contoso.com'; Props = @([pscustomobject]@{ PropertyName = 'SslState'; Value = $MpSsl }) }
+                    [pscustomobject]@{ RoleName = 'SMS Distribution Point'; NetworkOSPath = '\\CM01.contoso.com'; Props = @([pscustomobject]@{ PropertyName = 'SslState'; Value = 0 }) }
+                )
+            }
+        }
+    }
+    It 'reads 1248 as Enhanced HTTP with the revocation list check on' {
+        $rows = New-CommRows 1248 0
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $rows.Roles } else { $rows.Component } }
+        $r = Test-SctClientCommunication -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Mode | Should -Be 'Enhanced HTTP'
+        $r.Data.ChecksCrl | Should -Be $true
+        $r.Data.UsesPkiCert | Should -Be $false
+        $r.Summary | Should -Match '0 of 2'
+    }
+    It 'reads 63 as HTTPS only and counts roles on HTTPS' {
+        $rows = New-CommRows 63 1
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $rows.Roles } else { $rows.Component } }
+        $r = Test-SctClientCommunication -SiteCode CON
+        $r.Data.Mode | Should -Be 'HTTPS only'
+        $r.Summary | Should -Match '1 of 2'
+        $r.Data.Roles[0].Server | Should -Be 'CM01.contoso.com'
+    }
+    It 'reads 224 as HTTP without Enhanced HTTP and says it is deprecated' {
+        $rows = New-CommRows 224 0
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $rows.Roles } else { $rows.Component } }
+        $r = Test-SctClientCommunication -SiteCode CON
+        $r.Data.Mode | Should -Be 'HTTP or HTTPS, without Enhanced HTTP'
+        $r.Summary | Should -Match 'deprecated'
+    }
+    It 'returns Investigate when the setting is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctClientCommunication -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctUpdateBasedClientInstall' {
+    It 'reports off for the value Disabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'SMSClientDeployment'; Value = 0; Value1 = 'Disabled' }) } }
+        $r = Test-SctUpdateBasedClientInstall -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $false
+    }
+    It 'reports on for any other value' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'SMSClientDeployment'; Value = 0; Value1 = 'Enabled' }) } }
+        $r = Test-SctUpdateBasedClientInstall -SiteCode CON
+        $r.Data.Enabled | Should -Be $true
+        $r.Summary | Should -Match 'Turn it off'
+    }
+    It 'returns Investigate when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctUpdateBasedClientInstall -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctDiscoveryAccount' {
+    It 'lists each account once across components' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; PropLists = @(
+                    [pscustomobject]@{ PropertyListName = 'AD Containers'; Values = @('LDAP://DC=contoso,DC=com', '0', '0') }
+                    [pscustomobject]@{ PropertyListName = 'AD Accounts:LDAP://DC=contoso,DC=com'; Values = @('CONTOSO\svc-discovery') }) }
+            [pscustomobject]@{ ComponentName = 'SMS_AD_USER_DISCOVERY_AGENT'; PropLists = @(
+                    [pscustomobject]@{ PropertyListName = 'AD Accounts:LDAP://DC=contoso,DC=com'; Values = @('CONTOSO\svc-discovery') }) }
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; PropLists = @() }
+        }
+        $r = Test-SctDiscoveryAccount -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 1
+        $r.Data.Accounts | Should -Be 'CONTOSO\svc-discovery'
+        @($r.Data.ByComponent).Count | Should -Be 2
+    }
+    It 'says so when no account is set' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; PropLists = @() } }
+        $r = Test-SctDiscoveryAccount -SiteCode CON
+        $r.Data.Count | Should -Be 0
+        $r.Summary | Should -Match 'computer account'
+    }
+}
+
+Describe 'Test-SctUpdatePointConnection' {
+    It 'reports SSL off and the Windows Internal Database' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ RoleName = 'SMS Software Update Point'; NetworkOSPath = '\\CM01.contoso.com'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'SSLWSUS'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'WSUSIISPort'; Value = 8530 }
+                    [pscustomobject]@{ PropertyName = 'WSUSIISSSLPort'; Value = 8531 }
+                    [pscustomobject]@{ PropertyName = 'UseProxy'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'DBServerName'; Value = 0; Value2 = 'CM01.contoso.com\MICROSOFT##WID' }) }
+        }
+        $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.WithSsl | Should -Be 0
+        $r.Data.OnInternalDatabase | Should -Be 1
+        $r.Data.Points[0].Port | Should -Be 8530
+        $r.Summary | Should -Match '0 of 1'
+    }
+    It 'reports SSL on and SQL Server' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ RoleName = 'SMS Software Update Point'; NetworkOSPath = '\\WSUS01.contoso.com'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'SSLWSUS'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'DBServerName'; Value = 0; Value2 = 'SQL01.contoso.com' }) }
+        }
+        $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Data.WithSsl | Should -Be 1
+        $r.Data.Points[0].Database | Should -Be 'SQL Server'
+    }
+    It 'returns Info with a count of 0 when there is no software update point' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctCloudClientSetting' {
+    It 'reads the four switches' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ClientComponentName = 'Cloud'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'AllowCloudDP'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'AutoAADJoin'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'AllowCMG'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'AutoMDMEnrollment'; Value = 0 }) }
+        }
+        $r = Test-SctCloudClientSetting -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.RegisterWithEntra | Should -Be $true
+        $r.Data.AllowCloudGateway | Should -Be $true
+        $r.Data.AllowCloudContent | Should -Be $false
+        $r.Summary | Should -Match 'Microsoft Entra ID is on'
+    }
+    It 'returns Investigate when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCloudClientSetting -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctMaintenanceTask' {
+    It 'counts tasks and names the ones that are off' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ItemName = 'Delete Aged Discovery Data'; TaskName = 'Delete Aged Discovery Data'; Enabled = $true; DeleteOlderThan = 90; DaysOfWeek = 64 }
+            [pscustomobject]@{ ItemName = 'Delete Inactive Client Discovery Data'; TaskName = 'Delete Inactive Client Discovery Data'; Enabled = $false; DeleteOlderThan = 90; DaysOfWeek = 64 }
+            [pscustomobject]@{ ItemName = 'Backup SMS Site Server'; TaskName = ''; Enabled = $false; DeleteOlderThan = 0; DaysOfWeek = 127 }
+        }
+        $r = Test-SctMaintenanceTask -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 3
+        $r.Data.On | Should -Be 1
+        $r.Data.Off | Should -Contain 'Backup SMS Site Server'
+        $r.Summary | Should -Match '1 of 3'
+    }
+    It 'returns Investigate when no task is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctMaintenanceTask -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }

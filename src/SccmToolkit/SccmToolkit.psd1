@@ -1,6 +1,6 @@
 @{
     RootModule           = 'SccmToolkit.psm1'
-    ModuleVersion        = '0.11.1'
+    ModuleVersion        = '0.12.0'
     GUID                 = '6f0f3a52-8f7e-4a3d-9c57-2b1d4e9a7c10'
     Author               = 'SCCM-Toolkit contributors'
     Copyright            = '(c) SCCM-Toolkit contributors. MIT License.'
@@ -9,6 +9,12 @@
     CompatiblePSEditions = @('Desktop', 'Core')
     FunctionsToExport    = @(
         'Invoke-SctAssessment'
+        'Test-SctClientCommunication'
+        'Test-SctUpdateBasedClientInstall'
+        'Test-SctDiscoveryAccount'
+        'Test-SctUpdatePointConnection'
+        'Test-SctCloudClientSetting'
+        'Test-SctMaintenanceTask'
         'Test-SctSiteVersion'
         'Test-SctCoManagement'
         'Test-SctClientPush'

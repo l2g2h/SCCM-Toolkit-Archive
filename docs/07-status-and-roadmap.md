@@ -1,6 +1,6 @@
 # Status and roadmap
 
-Last updated 2026-12-04, module version 0.10.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
+Last updated 2026-12-07, module version 0.12.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
 
 ## What is proven
 
@@ -13,28 +13,27 @@ Last updated 2026-12-04, module version 0.10.0. Keep this page honest: it is the
 
 Run on the site server of Microsoft's lab kit (site version 2603, Windows PowerShell 5.1) as a Full Administrator. 32 of 33 checks ran; three were wrong and are corrected in 0.11.1 (see CHANGELOG). The raw data read beside the run showed that these names exist and return data on a real site: the role names `SMS Software Update Point`, `SMS Distribution Point`, `SMS Management Point`, `SMS Provider`; `SMS_Client_ComanagementState` with `ComgmtPolicyPresent`, `MDMEnrolled`, `HybridAADJoined`, `AADJoined`; the client push list `Reserved2`; the network access account list; discovery `SETTINGS`; `IsPXE`; `SMS_ADForest.ForestFQDN`; the tally interval; the operating system text "Server" and "Workstation"; `SMS_Admin.RoleNames` (returned by a query); `SMS_Collection.RefreshType` (returned by a query); the backup task name (in both `TaskName` and `ItemName`); `Win32_GroupUser` members. No check is marked Verified yet: that needs each result compared with the console. The lab has no tenant, so co-management policy names, workload values and the cloud management gateway role name remain unproven, and so does the meaning of `ENABLEKERBEROSCHECK` (the lab has the value 2).
 
+## Second pass on the same site: 2026-12-07
+
+A read-only snapshot of the site (`tools/Export-SctSiteSnapshot.ps1`) gave the real setting names, and 0.12.0 was written from them:
+
+- **Verified against the console (2603)**: SCT.OPS.001 (one critical and eight warning components, the same ones) and SCT.SEC.005 (the value 1248 = HTTPS or EHTTP, revocation list check on, PKI client certificate off), SCT.CLIENT.001 (automatic push ticked, NTLM fallback not ticked) and SCT.CLIENT.003 (the one push account).
+- **Corrected by that comparison**: SCT.CLIENT.001 read the NTLM fallback value the wrong way round. 3 means fallback is allowed and 2 means it is not; the check had treated 3 as Kerberos-only and so reported fallback as allowed on a site where it is off.
+- **Corrected**: SCT.DISC.001 read Network Discovery from the wrong property (it has `Discovery Enabled`, not `SETTINGS`) and now includes Heartbeat Discovery (`SMS_SCI_ClientConfig`, item `Client Properties`, property `Enable Heartbeat DDR`).
+- **New, as fact rows (Info) until the maintainer decides their verdicts**: SCT.SEC.005, SCT.CLIENT.004, SCT.ACCT.002, SCT.SUP.003, SCT.JOIN.002, SCT.SITE.003.
+- **Two faults in the snapshot tool itself**, both fixed: values in the name-and-value rows of file 07 were not hidden by the setting's name (certificate hashes were written out), and classes with no row or one row showed "FAILED" instead of a count.
+- **Learned, not yet used**: `SMS_BitlockerManagementSettings` throws when listed in full (it needs a narrower query); `SMS_MaintenanceWindow`, `SMS_CMUpdatePackages`, `SMS_StatusMessageQuery` and `SMS_Script` are not class names on 2603 (the real ones are `SMS_ServiceWindow`, `SMS_CM_UpdatePackages`, `SMS_Scripts`); the SMS Provider role carries no properties; client components carry a `Flags` number whose meaning is not known.
+
 ## What is not proven
 
-**Nothing has been run against a live Configuration Manager site.** Specifically unconfirmed:
+Rows were removed from this table on 2026-12-07 when a live 2603 site returned the name (see the two sections above). "Returned by a live site" is weaker than "verified": only checks in the module's verified table were compared with the console. Still unconfirmed:
 
 | What | Used by | Where the name came from |
 |---|---|---|
-| Role name `SMS Software Update Point` | SCT.SUP.001 | General product knowledge |
 | Role name `SMS Cloud Proxy Connector` | SCT.CLOUD.001 | General product knowledge |
-| Role name `SMS Distribution Point`; properties `IsPXE`, `PXEPassword`, `SupportUnknownMachines` | SCT.SEC.001 | General product knowledge and what community tools read |
-| `SMS_Client_ComanagementState` and its properties `ComgmtPolicyPresent`, `MDMEnrolled`, `HybridAADJoined`, `AADJoined` | SCT.COMGMT.005, SCT.JOIN.001 | What community tools read |
+| Properties `PXEPassword`, `SupportUnknownMachines` (the lab has no PXE distribution point; the role name and `IsPXE` are confirmed) | SCT.SEC.001 | General product knowledge and what community tools read |
 | Policy names `CoMgmtSettingsProd` / `CoMgmtSettings*`, and the XML layout inside | SCT.COMGMT.001, .002 | General product knowledge |
 | Workload flag values 2, 4, 8, 16, 32, 64, 128 | SCT.COMGMT.002 | A Microsoft troubleshooting page; not checked against a site |
-| `SETTINGS` = `Active`, `ENABLEKERBEROSCHECK` = 3 | SCT.CLIENT.001 | General product knowledge |
-| Property list `Reserved2` | SCT.CLIENT.003 | What community tools read |
-| Client component `Software Distribution`, list `Network Access User Names` | SCT.ACCT.001 | What community tools read |
-| Discovery `SETTINGS` = `ACTIVE` | SCT.DISC.001 | General product knowledge |
-| `SMS_ADForest.ForestFQDN` | SCT.SEC.004 | General product knowledge |
-| Tally interval `0001128000100008` (since midnight) | SCT.OPS.001 | General product knowledge |
-| Operating system text contains `Server` / `Workstation` | SCT.CLIENT.006 | General product knowledge |
-| Whether `SMS_Admin.RoleNames` is returned by a query | SCT.SEC.003 | Unknown; the check handles both cases |
-| Whether the task name is in `TaskName` or `ItemName` | SCT.SITE.002 | Unknown; the check accepts either |
-| Whether `SMS_Collection.RefreshType` (documented as a lazy property) is returned by a query | SCT.COLL.001 | Microsoft's class reference; the check handles both cases |
 | `PackageType = 0` selects only classic packages | SCT.REPL.010 | General product knowledge |
 | `SMS_DeploymentSummary.FeatureType` numbers 1, 2, 5, 6, 7 | SCT.REPL.012 | General product knowledge |
 | `SMS_DPGroupInfo` counters match the console's distribution point group status | SCT.OPS.005 | The class is documented; the meaning of the counters is assumed |
@@ -48,11 +47,8 @@ Also: checks SCT.SEC.002, SCT.SEC.003, SCT.OPS.002 and SCT.OPS.004 are marked `D
 
 These need a live site to list the real names first (read-only), then they can be written:
 
-- Heartbeat Discovery on or off
-- Software-update-point-based client installation
-- BitLocker management policies
-- Enhanced HTTP enabled; HTTPS (PKI) only
-- SMS Provider authentication level
+- BitLocker management policies (the class throws when listed in full on 2603; needs a narrower query tried on a live site)
+- SMS Provider authentication level (not in the site control data or the registry keys the snapshot read)
 - Secrets in collection variables and task sequence variables
 - Content distribution failures for content sent to single distribution points (group status is covered by SCT.OPS.005)
 - Client settings, configuration baselines and Microsoft Entra tenant records (class and property names need confirming)

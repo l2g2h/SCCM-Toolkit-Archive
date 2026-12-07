@@ -122,6 +122,10 @@ Most checks need only a Configuration Manager role. A check that reads something
 | Wording: say what was found, then why it matters, in plain sentences | The summary is read by people who do not know the product's internals |
 | Examples and test data use Contoso and Fabrikam | Nothing that identifies a real organization, person or tenant may enter the repository |
 
+## The snapshot tool on a production site
+
+`tools/Export-SctSiteSnapshot.ps1` is a maintainer's tool, not part of an assessment. In a lab, run it as it is. On a large or production site use `-SkipRowCounts`: without it, file 08 reads every row of about fifty classes to count them. The other nine files read settings and class definitions only. Whatever it writes names servers, accounts and the site code, so it stays out of GitHub like every other result.
+
 ## The combined report
 
 `Export-SctCombinedReport` reads two saved runs and never a live system. Which site checks stand beside which pack tests is `$script:SctPairTable` near the top of the module: one row per topic, with a list of site check Ids and a list of pack test Ids. To add a topic, add a row there, add it to the list in [02-using.md](02-using.md#the-site-beside-intune-the-combined-page), and extend the unit test "has a row in the pair table". The page deliberately does not translate status words between the two halves and does not score; changing that is a decision for the maintainer, not a code tidy-up.

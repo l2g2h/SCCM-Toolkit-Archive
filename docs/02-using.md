@@ -213,6 +213,22 @@ For the first run on any site, compare each result with what the console shows:
 | SCT.SEC.002 | Software Library > Operating Systems > Boot Images > properties > Customization |
 | SCT.SEC.003 | Administration > Security > Administrative Users |
 | SCT.SEC.004 | Administration > Hierarchy Configuration > Active Directory Forests |
+| SCT.CLOUD.004 | Administration > Site Configuration > Sites > Properties > Communication Security |
+| SCT.CLIENT.004 | Administration > Site Configuration > Sites > Client Installation Settings > Software Update-Based Client Installation |
+| SCT.CLIENT.005 | Administration > Site Configuration > Sites > Properties > Publishing; Client Installation Settings > Client Push Installation > Installation Properties |
+| SCT.CLIENT.007 | Assets and Compliance > Devices (Client Version column); Monitoring > Client Status |
+| SCT.ACCT.002 | Administration > Hierarchy Configuration > Discovery Methods > each Active Directory method > the account on its search location |
+| SCT.SUP.003 | Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties |
+| SCT.JOIN.002 | Administration > Client Settings > Default Client Settings > Cloud Services |
+| SCT.SITE.003 | Administration > Site Configuration > Sites > Site Maintenance |
+| SCT.INV.001 | Administration > Site Configuration > Sites |
+| SCT.INV.002, .003, .005 | Administration > Site Configuration > Servers and Site System Roles; Administration > Distribution Points |
+| SCT.REPL.004 | Assets and Compliance > Compliance Settings > Configuration Baselines (Deployed column) |
+| SCT.REPL.006 | Software Library > Software Updates > Third-Party Software Update Catalogs; the software update point component properties |
+| SCT.REPL.007 | Assets and Compliance > Device Collections, User Collections (Maintenance Windows column) |
+| SCT.REPL.008, .009 | Administration > Client Settings; Assets and Compliance > Endpoint Protection > Antimalware Policies |
+| SCT.REPL.011 | Software Library > Operating Systems > Boot Images, Operating System Images, Operating System Upgrade Packages, Driver Packages |
+| SCT.CLOUD.003 | Administration > Cloud Services > Azure Services, Microsoft Entra Tenants |
 
 Console paths are from general knowledge of the product and may differ slightly by version.
 

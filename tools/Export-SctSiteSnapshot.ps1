@@ -39,8 +39,17 @@ Three-character site code. Found automatically when left out.
 .PARAMETER OutputRoot
 Where to write. Default: .\Output in the folder you run from.
 
+.PARAMETER SkipRowCounts
+Leave out file 08 (row counts and one sample row per data class). That file reads every row of about fifty
+classes to count them, which is fine in a lab and slow on a large site. Use this switch on a production site;
+the other nine files only read settings and class definitions.
+
 .EXAMPLE
 .\tools\Export-SctSiteSnapshot.ps1
+
+.EXAMPLE
+.\tools\Export-SctSiteSnapshot.ps1 -SkipRowCounts
+On a large or production site: settings and class definitions only.
 
 .NOTES
 Works in Windows PowerShell 5.1 and PowerShell 7. MIT License. See docs\04-maintaining.md.
@@ -49,7 +58,8 @@ Works in Windows PowerShell 5.1 and PowerShell 7. MIT License. See docs\04-maint
 param(
     [string] $SiteServer = 'localhost',
     [string] $SiteCode,
-    [string] $OutputRoot = (Join-Path (Get-Location) 'Output')
+    [string] $OutputRoot = (Join-Path (Get-Location) 'Output'),
+    [switch] $SkipRowCounts
 )
 
 Set-StrictMode -Version 2.0
@@ -131,7 +141,8 @@ $schemaNames = @('SMS_Site', 'SMS_Collection', 'SMS_CollectionSettings', 'SMS_Ap
     'SMS_Client_ComanagementState', 'SMS_CH_SummaryCurrent', 'SMS_CH_ClientSummary', 'SMS_R_System', 'SMS_Admin', 'SMS_Role', 'SMS_SecuredCategory',
     'SMS_ADForest', 'SMS_Boundary', 'SMS_BoundaryGroup', 'SMS_ComponentSummarizer', 'SMS_SiteSystemSummarizer', 'SMS_SUPSyncStatus', 'SMS_AutoDeployment',
     'SMS_DeploymentSummary', 'SMS_DPGroupInfo', 'SMS_DistributionPointInfo', 'SMS_DistributionPointGroup', 'SMS_SystemResourceList', 'SMS_ClientSettings',
-    'SMS_ClientSettingsAssignment', 'SMS_SoftwareUpdate', 'SMS_UpdateGroupAssignment', 'SMS_AuthorizationList', 'SMS_Query', 'SMS_Identification')
+    'SMS_ClientSettingsAssignment', 'SMS_SoftwareUpdate', 'SMS_UpdateGroupAssignment', 'SMS_AuthorizationList', 'SMS_Query', 'SMS_Identification',
+    'SMS_ISVCatalogs', 'SMS_Scripts', 'SMS_CM_UpdatePackages', 'SMS_ServiceWindow', 'SMS_DistributionPointInfo')
 Write-Section '02-class-schemas.txt' 'Properties of the classes checks use or may use (lazy = not filled by a query)' {
     $all = @(Get-CimClass @cim -Namespace $ns -ErrorAction Stop)
     $wanted = @($all | Where-Object { $schemaNames -contains $_.CimClassName -or $_.CimClassName -match $schemaPattern } | Sort-Object CimClassName)
@@ -169,7 +180,7 @@ Write-Section '07-site-definition.txt' 'SMS_SCI_SiteDefinition and other single 
                 # column name (fault found on the first live run: certificate hashes were written out).
                 $settingName = ''
                 foreach ($nameColumn in @('PropertyName', 'PropertyListName')) {
-                    $c = $row.CimInstanceProperties[$nameColumn]
+                    $c = $row.CimInstanceProperties | Where-Object { $_.Name -eq $nameColumn } | Select-Object -First 1
                     if ($c -and $c.Value) { $settingName = [string]$c.Value }
                 }
                 foreach ($p in $row.CimInstanceProperties) {
@@ -194,7 +205,11 @@ $dataClasses = @('SMS_R_System', 'SMS_R_User', 'SMS_Collection', 'SMS_Applicatio
     'SMS_DistributionDPStatus', 'SMS_PackageStatusDistPointsSummarizer', 'SMS_Boundary', 'SMS_BoundaryGroup', 'SMS_Admin', 'SMS_Role', 'SMS_SecuredCategory',
     'SMS_ADForest', 'SMS_Alert', 'SMS_Client_ComanagementState', 'SMS_CH_SummaryCurrent', 'SMS_SUPSyncStatus', 'SMS_SiteSystemSummarizer', 'SMS_Site',
     'SMS_Identification', 'SMS_AAD_Tenant_Ex', 'SMS_AAD_Application_Ex', 'SMS_Azure_CloudService', 'SMS_AzureService', 'SMS_CoMgmtConfigs', 'SMS_BitLockerManagementSettings',
-    'SMS_MaintenanceWindow', 'SMS_PhasedDeployment', 'SMS_CMUpdatePackages' , 'SMS_ObjectContainerNode', 'SMS_Query', 'SMS_StatusMessageQuery', 'SMS_Script')
+    'SMS_ServiceWindow', 'SMS_PhasedDeployment', 'SMS_CM_UpdatePackages', 'SMS_ObjectContainerNode', 'SMS_Query', 'SMS_Scripts', 'SMS_ISVCatalogs', 'SMS_AntimalwareSettings')
+# Names corrected after the first live run: SMS_MaintenanceWindow, SMS_CMUpdatePackages, SMS_Script and
+# SMS_StatusMessageQuery are not classes on 2603.
+if ($SkipRowCounts) { Write-Host '  08-counts-and-samples.txt          skipped (-SkipRowCounts)' }
+else {
 Write-Section '08-counts-and-samples.txt' 'Row count of each data class, and its first row (values cut, secrets hidden, lazy properties show empty)' {
     foreach ($class in $dataClasses) {
         try {
@@ -211,6 +226,7 @@ Write-Section '08-counts-and-samples.txt' 'Row count of each data class, and its
         }
         catch { "== $class : FAILED: $($_.Exception.Message)" }
     }
+}
 }
 Write-Section '09-lists.txt' 'Short lists that checks count: names only' {
     $lists = @(

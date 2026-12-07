@@ -17,6 +17,7 @@ Written from a read-only snapshot of a live 2603 site. The module now has 49 che
 - New SCT.SITE.003 `Test-SctMaintenanceTask`: the maintenance tasks and which are off.
 - Ten more checks from the agreed check list, with the Ids that list gives them: SCT.CLIENT.005 `Test-SctActiveDirectoryPublishing`, SCT.CLIENT.007 `Test-SctClientVersion`, SCT.INV.001 `Test-SctHierarchy`, SCT.INV.002 `Test-SctSiteSystemRole`, SCT.INV.005 `Test-SctProviderAndDatabase`, SCT.REPL.004 `Test-SctConfigurationBaseline`, SCT.REPL.007 `Test-SctCollection`, SCT.REPL.008 `Test-SctClientSetting`, SCT.REPL.011 `Test-SctOsDeploymentContent`, SCT.CLOUD.003 `Test-SctEntraConnection`. A new report area, "Site inventory", holds the INV checks.
 - The communication check carries the Id the check list gives it, SCT.CLOUD.004.
+- New `Export-SctCombinedReport`: one HTML page from two saved runs, the site assessment and the Microsoft 365 pack. It shows seven migration topics side by side (the site's finding next to Intune's), then every site check and every pack test. Each side keeps its own status words; nothing is translated and there is no overall score. The pairs are the table `$script:SctPairTable`. First version, for the maintainer to react to.
 - All sixteen new checks report **Info** (facts only). Whether any of them should warn or fail is a decision for the maintainer and is not built.
 - Snapshot tool: values in name-and-value rows are now hidden by the setting's name (certificate hashes were written to file 07), and classes with no row or one row show a count instead of "FAILED".
 

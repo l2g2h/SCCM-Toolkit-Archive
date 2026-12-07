@@ -133,6 +133,19 @@ $script:SctVerifiedTable = @{
     'SCT.CLIENT.003' = '2603'
 }
 
+# Which site checks are shown beside which Microsoft 365 pack tests in the combined report
+# (Export-SctCombinedReport). One row per migration topic that both sides look at. To add a pair, add a row;
+# an Id that is not in a run is shown as "not in this run".
+$script:SctPairTable = @(
+    [pscustomobject]@{ Topic = 'Co-management workloads'; SiteIds = @('SCT.COMGMT.002'); PackIds = @('MP.CMMIG.2002') }
+    [pscustomobject]@{ Topic = 'Devices enrolled in Intune'; SiteIds = @('SCT.COMGMT.005'); PackIds = @('MP.CMMIG.2001') }
+    [pscustomobject]@{ Topic = 'Device join state'; SiteIds = @('SCT.JOIN.001'); PackIds = @('MP.CMMIG.3001') }
+    [pscustomobject]@{ Topic = 'Inactive and stale devices'; SiteIds = @('SCT.CLIENT.002'); PackIds = @('MP.CMMIG.2003') }
+    [pscustomobject]@{ Topic = 'Applications and packages'; SiteIds = @('SCT.REPL.001', 'SCT.REPL.010'); PackIds = @('MP.CMMIG.4006') }
+    [pscustomobject]@{ Topic = 'Software updates'; SiteIds = @('SCT.SUP.001', 'SCT.SUP.002'); PackIds = @('MP.CMMIG.4004') }
+    [pscustomobject]@{ Topic = 'Operating system deployment'; SiteIds = @('SCT.REPL.003'); PackIds = @('MP.CMMIG.4010', 'MP.CMMIG.1005') }
+)
+
 # What each check needs beyond reading the SMS Provider. A check that is not listed needs only the provider.
 #   ServerWmi = read access to Windows management data (namespace root\cimv2) on the site server. Run on the
 #               server itself, any account can read it; from another machine it needs local administrator
@@ -3536,6 +3549,135 @@ function Export-SctHtmlReport {
 }
 
 # Public commands. Keep this list and FunctionsToExport in SccmToolkit.psd1 the same.
+function Export-SctCombinedReport {
+    <#
+    .SYNOPSIS
+    Writes one HTML page that puts the site's results beside the Microsoft 365 pack's results.
+    .DESCRIPTION
+    Reads two saved runs: the site assessment (results.json written by Invoke-SccmAssessment.ps1 or
+    Export-SctResult) and the Microsoft 365 pack (results.json written by Invoke-CmMigrationPack.ps1). Nothing
+    is contacted; both runs can come from different days, machines and accounts.
+
+    The page has three parts:
+      1. Side by side: for each migration topic that both sides look at (workloads, enrolled devices, join
+         state, stale devices, applications, software updates, operating system deployment), the site's
+         finding next to Intune's.
+      2. Every site check, findings that need attention first (the same order as Export-SctHtmlReport).
+      3. Every pack test, Failed and Investigate first.
+
+    Each side keeps its own status words (the site: Pass, Warning, Fail, Info, Investigate, Skipped; the pack:
+    Passed, Failed, Investigate, Skipped, Error, NotRun). The page does not translate one into the other and
+    does not compute an overall verdict.
+
+    One file, no scripts, no external files. All text from the runs is HTML-encoded. Overwrites an existing
+    file. Returns the file.
+    .PARAMETER SiteResultPath
+    The site run: results.json from Invoke-SccmAssessment.ps1, or a file written by Export-SctResult.
+    .PARAMETER PackResultPath
+    The pack run: results.json from Invoke-CmMigrationPack.ps1 (a list of rows with Id, Title, Result, Severity, Detail).
+    .PARAMETER Path
+    File to write.
+    .PARAMETER Title
+    Heading and page title.
+    .EXAMPLE
+    Export-SctCombinedReport -SiteResultPath .\Output\20261207-114900\results.json -PackResultPath .\Output\20261207-130000\results.json -Path .\combined.html -Title 'Contoso: site and Intune'
+    .OUTPUTS
+    The file that was written.
+    .NOTES
+    Which checks are shown beside which tests is the table $script:SctPairTable near the top of the module.
+    A topic is listed even when one side did not run; that side then says "not in this run".
+    The page holds server names, site codes and device counts of a tenant. Keep it out of public places.
+    The layout is a first version for the maintainer to react to.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteResultPath,
+        [Parameter(Mandatory = $true)][string] $PackResultPath,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [string] $Title = 'Configuration Manager and Intune: combined view'
+    )
+    $site = @(Import-SctResult -Path $SiteResultPath)
+    $packFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackResultPath)
+    $pack = @([System.IO.File]::ReadAllText($packFile) | ConvertFrom-Json)
+    # ConvertFrom-Json hands a top-level list back as one object in Windows PowerShell 5.1; flatten it.
+    $pack = @($pack | ForEach-Object { $_ })
+
+    $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+    # Pack details are markdown. Shown as plain text: bold markers dropped, line breaks kept.
+    $plain = { param($text) ((& $encode (([string]$text) -replace '\*\*', '')) -replace "`r?`n", '<br>') }
+    $siteRank = @{ Fail = 0; Warning = 1; Investigate = 2; Skipped = 3; Info = 4; Pass = 5 }
+    $packRank = @{ Failed = 0; Investigate = 1; Error = 2; Skipped = 3; NotRun = 4; Passed = 5 }
+    $priorityRank = @{ High = 0; Medium = 1; Low = 2 }
+    $rankOf = { param($table, $key) if ($table.ContainsKey([string]$key)) { $table[[string]$key] } else { 9 } }
+
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.AppendLine('<!DOCTYPE html>')
+    [void]$builder.AppendLine('<html lang="en"><head><meta charset="utf-8">')
+    [void]$builder.AppendLine("<title>$(& $encode $Title)</title>")
+    [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail,.Failed,.Error{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped,.NotRun{color:#005a9e;font-weight:600}.Pass,.Passed{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}.id{color:#555;font-size:.8rem}</style>')
+    [void]$builder.AppendLine('</head><body>')
+    [void]$builder.AppendLine("<h1>$(& $encode $Title)</h1>")
+    [void]$builder.AppendLine('<p class="note">Two separate runs on one page. Each side uses its own status words; nothing is translated and there is no overall score.</p>')
+
+    [void]$builder.AppendLine('<p class="tiles"><strong>Configuration Manager site:</strong> ')
+    foreach ($status in @('Fail', 'Warning', 'Investigate', 'Skipped', 'Info', 'Pass')) {
+        [void]$builder.AppendLine("<span class=`"$status`">${status}: $(@($site | Where-Object { [string]$_.Status -eq $status }).Count)</span>")
+    }
+    [void]$builder.AppendLine('</p><p class="tiles"><strong>Microsoft 365 (Intune and Entra):</strong> ')
+    foreach ($status in @('Failed', 'Investigate', 'Error', 'Skipped', 'NotRun', 'Passed')) {
+        $count = @($pack | Where-Object { [string]$_.Result -eq $status }).Count
+        if ($count -gt 0 -or $status -in @('Failed', 'Investigate', 'Passed')) { [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>") }
+    }
+    [void]$builder.AppendLine('</p>')
+
+    # ---- part 1: side by side ----
+    [void]$builder.AppendLine('<h2>Side by side</h2>')
+    [void]$builder.AppendLine('<table><thead><tr><th style="width:16%">Topic</th><th style="width:42%">Configuration Manager site</th><th style="width:42%">Microsoft 365</th></tr></thead><tbody>')
+    foreach ($pair in $script:SctPairTable) {
+        $siteCell = New-Object System.Text.StringBuilder
+        foreach ($checkId in $pair.SiteIds) {
+            $row = $site | Where-Object { [string]$_.Id -eq $checkId } | Select-Object -First 1
+            if ($row) {
+                [void]$siteCell.Append("<p><span class=`"$(& $encode $row.Status)`">$(& $encode $row.Status)</span> $(& $encode $row.Name) <span class=`"id`">$(& $encode $row.Id)</span><br>$(& $encode $row.Summary)</p>")
+            }
+            else { [void]$siteCell.Append("<p class=`"note`">$(& $encode $checkId): not in this run</p>") }
+        }
+        $packCell = New-Object System.Text.StringBuilder
+        foreach ($testId in $pair.PackIds) {
+            $row = $pack | Where-Object { [string]$_.Id -eq $testId } | Select-Object -First 1
+            if ($row) {
+                [void]$packCell.Append("<p><span class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</span> $(& $encode $row.Title) <span class=`"id`">$(& $encode $row.Id)</span><br>$(& $plain $row.Detail)</p>")
+            }
+            else { [void]$packCell.Append("<p class=`"note`">$(& $encode $testId): not in this run</p>") }
+        }
+        [void]$builder.AppendLine("<tr><td><strong>$(& $encode $pair.Topic)</strong></td><td>$($siteCell.ToString())</td><td>$($packCell.ToString())</td></tr>")
+    }
+    [void]$builder.AppendLine('</tbody></table>')
+
+    # ---- part 2: every site check ----
+    [void]$builder.AppendLine("<h2>Configuration Manager site: all $($site.Count) checks</h2>")
+    [void]$builder.AppendLine('<table><thead><tr><th>Status</th><th>Priority</th><th>Check</th><th>Finding</th><th>Area</th><th>Id</th></tr></thead><tbody>')
+    $siteSorted = @($site | Sort-Object -Property @{ Expression = { & $rankOf $siteRank $_.Status } }, @{ Expression = { & $rankOf $priorityRank $_.Priority } }, @{ Expression = { [string]$_.Id } })
+    foreach ($row in $siteSorted) {
+        [void]$builder.AppendLine("<tr><td class=`"$(& $encode $row.Status)`">$(& $encode $row.Status)</td><td>$(& $encode $row.Priority)</td><td>$(& $encode $row.Name)</td><td>$(& $encode $row.Summary)</td><td>$(& $encode $row.Area)</td><td>$(& $encode $row.Id)</td></tr>")
+    }
+    [void]$builder.AppendLine('</tbody></table>')
+
+    # ---- part 3: every pack test ----
+    [void]$builder.AppendLine("<h2>Microsoft 365: all $($pack.Count) tests</h2>")
+    [void]$builder.AppendLine('<table><thead><tr><th>Result</th><th>Severity</th><th>Test</th><th>Detail</th><th>Id</th></tr></thead><tbody>')
+    $packSorted = @($pack | Sort-Object -Property @{ Expression = { & $rankOf $packRank $_.Result } }, @{ Expression = { [string]$_.Id } })
+    foreach ($row in $packSorted) {
+        [void]$builder.AppendLine("<tr><td class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</td><td>$(& $encode $row.Severity)</td><td>$(& $encode $row.Title)</td><td>$(& $plain $row.Detail)</td><td>$(& $encode $row.Id)</td></tr>")
+    }
+    [void]$builder.AppendLine('</tbody></table>')
+    [void]$builder.AppendLine("<p class=`"note`">Generated $(& $encode ((Get-Date).ToString('yyyy-MM-dd HH:mm'))) by SccmToolkit $(& $encode $MyInvocation.MyCommand.Module.Version) from two saved runs. Read-only; nothing was changed on the site or in the tenant.</p>")
+    [void]$builder.AppendLine('</body></html>')
+    $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    [System.IO.File]::WriteAllText($fullPath, $builder.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    Get-Item -LiteralPath $fullPath
+}
+
 # Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
 # Get-SctWorstStatus, Get-SctRowValue) are left out on purpose.
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
@@ -3551,4 +3693,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctActiveDirectoryPublishing, Test-SctClientVersion, Test-SctHierarchy, Test-SctSiteSystemRole, Test-SctProviderAndDatabase,
     Test-SctCollection, Test-SctClientSetting, Test-SctConfigurationBaseline, Test-SctOsDeploymentContent, Test-SctEntraConnection,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport

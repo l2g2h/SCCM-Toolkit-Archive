@@ -64,6 +64,7 @@
         'Import-SctResult'
         'Compare-SctResult'
         'Export-SctHtmlReport'
+        'Export-SctCombinedReport'
         'Get-SctSiteCode'
         'Get-SctSupportTable'
         'ConvertFrom-SctCoMgmtWorkloadFlag'

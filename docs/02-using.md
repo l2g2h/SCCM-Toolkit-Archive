@@ -99,6 +99,28 @@ Compare-SctResult -Reference $before -Difference $after | Where-Object Change -n
 
 `Compare-SctResult` compares the **status** of each check. A count that moved while the status stayed the same shows as `Unchanged`; look at `Data` in the two files for the numbers.
 
+## The site beside Intune: the combined page
+
+When you have run both halves (the site assessment and the Microsoft 365 pack), one command puts them on one HTML page. It only reads the two `results.json` files; it contacts nothing, so the runs can be from different days, machines and accounts.
+
+```powershell
+Import-Module .\src\SccmToolkit\SccmToolkit.psd1
+Export-SctCombinedReport `
+    -SiteResultPath .\Output\<site run folder>\results.json `
+    -PackResultPath .\Output\<pack run folder>\results.json `
+    -Path .\Output\combined.html -Title 'Contoso: site and Intune'
+```
+
+What is on the page:
+
+1. **Side by side**: seven migration topics that both halves look at (co-management workloads, devices enrolled in Intune, device join state, inactive and stale devices, applications and packages, software updates, operating system deployment). The site's finding is on the left, Intune's on the right. If one side's check is not in its run, the cell says "not in this run".
+2. **Every site check**, findings that need attention first.
+3. **Every pack test**, Failed and Investigate first.
+
+Each half keeps its own status words (the site: Pass, Warning, Fail, Info, Investigate, Skipped; the pack: Passed, Failed, Investigate, Skipped). The page does not translate one into the other and gives no overall score: that judgement stays with the person reading it.
+
+The page holds server names, the site code and device counts of a tenant. Keep it out of public places and out of GitHub.
+
 ## Run it as Pester tests (optional)
 
 ```powershell

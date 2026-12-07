@@ -1333,3 +1333,49 @@ Describe 'Test-SctEntraConnection' {
         $r.Data.CloudServices | Should -Be 1
     }
 }
+
+Describe 'Export-SctCombinedReport' {
+    BeforeAll {
+        $script:combinedDir = Join-Path $TestDrive 'combined'
+        [void](New-Item -ItemType Directory -Path $script:combinedDir -Force)
+        $siteRows = @(
+            [pscustomobject]@{ Id = 'SCT.JOIN.001'; Name = 'Device join state'; Area = 'Identity'; Priority = 'High'; Status = 'Info'; Summary = '40 hybrid joined, 10 <AD only>'; SiteCode = 'CON'; Source = ''; DataSource = 'Undocumented'; Verified = $false; VerifiedOn = $null; Data = $null; CheckedAt = (Get-Date) }
+            [pscustomobject]@{ Id = 'SCT.SITE.002'; Name = 'Site backup task is enabled'; Area = 'Site'; Priority = 'High'; Status = 'Warning'; Summary = 'The site backup task is off.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Verified = $false; VerifiedOn = $null; Data = $null; CheckedAt = (Get-Date) }
+        )
+        $siteRows | Export-SctResult -Path (Join-Path $script:combinedDir 'site.json') | Out-Null
+        $packRows = @(
+            [pscustomobject]@{ Id = 'MP.CMMIG.3001'; Title = 'Windows devices by join type.'; Result = 'Passed'; Severity = 'Info'; Detail = "**Hybrid joined**: 40`nEntra joined: 5" }
+            [pscustomobject]@{ Id = 'MP.CMMIG.4004'; Title = 'A Windows update ring is assigned.'; Result = 'Failed'; Severity = 'High'; Detail = 'No update ring is assigned.' }
+        )
+        [System.IO.File]::WriteAllText((Join-Path $script:combinedDir 'pack.json'), ($packRows | ConvertTo-Json -Depth 5))
+        $script:combinedFile = Export-SctCombinedReport -SiteResultPath (Join-Path $script:combinedDir 'site.json') -PackResultPath (Join-Path $script:combinedDir 'pack.json') -Path (Join-Path $script:combinedDir 'combined.html') -Title 'Contoso combined'
+        $script:combinedHtml = Get-Content -LiteralPath $script:combinedFile.FullName -Raw
+    }
+    It 'writes one page with the three parts' {
+        $script:combinedHtml | Should -Match '<h2>Side by side</h2>'
+        $script:combinedHtml | Should -Match 'Configuration Manager site: all 2 checks'
+        $script:combinedHtml | Should -Match 'Microsoft 365: all 2 tests'
+    }
+    It 'puts a site check beside its pack test' {
+        $script:combinedHtml | Should -Match '(?s)Device join state</strong>.*?SCT\.JOIN\.001.*?MP\.CMMIG\.3001'
+    }
+    It 'says so when one side of a pair is not in the run' {
+        $script:combinedHtml | Should -Match 'SCT\.COMGMT\.002: not in this run'
+        $script:combinedHtml | Should -Match 'MP\.CMMIG\.2002: not in this run'
+    }
+    It 'keeps each side''s own status words' {
+        $script:combinedHtml | Should -Match 'class="Warning">Warning: 1<'
+        $script:combinedHtml | Should -Match 'class="Failed">Failed: 1<'
+    }
+    It 'encodes text from the runs and shows pack details as plain text' {
+        $script:combinedHtml | Should -Match '&lt;AD only&gt;'
+        $script:combinedHtml | Should -Not -Match '\*\*Hybrid joined\*\*'
+        $script:combinedHtml | Should -Match 'Hybrid joined: 40<br>Entra joined: 5'
+    }
+    It 'has a row in the pair table for every topic, with Ids on both sides' {
+        InModuleScope SccmToolkit {
+            @($script:SctPairTable).Count | Should -BeGreaterThan 5
+            @($script:SctPairTable | Where-Object { @($_.SiteIds).Count -eq 0 -or @($_.PackIds).Count -eq 0 }).Count | Should -Be 0
+        }
+    }
+}

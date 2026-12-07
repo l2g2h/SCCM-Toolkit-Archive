@@ -1,0 +1,202 @@
+# Unit tests for the device module. They never read this computer: every reader is replaced with made-up data.
+# Run: Invoke-Pester -Path .\tests
+
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '..\src\SccmToolkit.Device\SccmToolkit.Device.psd1') -Force
+}
+
+Describe 'SccmToolkit.Device' {
+    BeforeEach {
+        # A healthy, co-managed, hybrid joined Contoso device. Each test replaces the one reader it is about.
+        $global:SctDevTestCalls = @()
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService {
+            if ($Name -eq 'BITS' -or $Name -eq 'wuauserv') { return [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Manual' } }
+            [pscustomobject]@{ Name = $Name; Status = 'Running'; StartType = 'Automatic' }
+        }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim {
+            if ($ClassName -eq 'SMS_Client') { return [pscustomobject]@{ ClientVersion = '5.00.9128.1007' } }
+            if ($ClassName -eq 'SMS_Authority') { return [pscustomobject]@{ Name = 'SMS:CON'; CurrentManagementPoint = 'mp01.contoso.com' } }
+            if ($ClassName -eq 'InventoryActionStatus') { return [pscustomobject]@{ LastCycleStartedDate = (Get-Date).AddDays(-2) } }
+            if ($ClassName -eq 'CacheConfig') { return [pscustomobject]@{ Size = 5120; Location = 'C:\Windows\ccmcache' } }
+            if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ DeviceID = 'C:'; FreeSpace = 64GB } }
+        }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
+            if ($Name -eq 'ProvisioningMode') { return 'false' }
+            if ($Name -eq 'CoManagementFlags') { return 8213 }
+            return $null
+        }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistrySubKey { [pscustomobject]@{ ProviderID = 'MS DM Server' } }
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $false }
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand {
+            if ($FilePath -eq 'winmgmt.exe') { return 'WMI repository is consistent' }
+            '   AzureAdJoined : YES', '   DomainJoined : YES', '   TenantName : Contoso'
+        }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCertificateList {
+            if ($Store -eq 'My') { return [pscustomobject]@{ Store = 'My'; Subject = 'CN=device'; Issuer = 'CN=MS-Organization-Access'; NotAfter = (Get-Date).AddDays(300) } }
+            [pscustomobject]@{ Store = 'SMS'; Subject = 'CN=SMS'; Issuer = 'CN=SMS'; NotAfter = (Get-Date).AddDays(900) }
+        }
+        Mock -ModuleName SccmToolkit.Device Set-SctDeviceServiceState { $global:SctDevTestCalls += "Set $Name $StartupType" }
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceClientMethod { $global:SctDevTestCalls += "Method $MethodName" }
+        Mock -ModuleName SccmToolkit.Device Send-SctDeviceWebRequest { $global:SctDevTestCalls += "Post $Uri" }
+    }
+    AfterAll { Remove-Variable -Name SctDevTestCalls -Scope Global -ErrorAction SilentlyContinue }
+
+    It 'lists 16 checks and 5 repairs, each repair tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 16
+        @(Get-SctDeviceRepair).Count | Should -Be 5
+        $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
+        foreach ($r in Get-SctDeviceRepair) { $ids -contains $r.CheckId | Should -Be $true }
+    }
+    It 'reports nothing broken on a healthy device' {
+        $rows = @(Invoke-SctDeviceCheck -NoSave)
+        $rows.Count | Should -Be 16
+        @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
+    }
+    It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
+        (Test-SctDeviceClientVersion).Status | Should -Be 'Info'
+        $s = @{ MinimumClientVersion = '5.00.9146.1000' }
+        (Test-SctDeviceClientVersion -Setting $s).Status | Should -Be 'Warning'
+        $s = @{ MinimumClientVersion = '5.00.9128.1007' }
+        (Test-SctDeviceClientVersion -Setting $s).Status | Should -Be 'Pass'
+    }
+    It 'skips client checks when the client is not installed' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { $null }
+        (Test-SctDeviceClientVersion).Status | Should -Be 'Skipped'
+        (Test-SctDeviceClientService).Status | Should -Be 'Skipped'
+        (Test-SctDeviceProvisioningMode).Status | Should -Be 'Skipped'
+        (Test-SctDeviceDependentService).Status | Should -Be 'Fail'
+    }
+    It 'fails when the client service is stopped' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Automatic' } }
+        (Test-SctDeviceClientService).Status | Should -Be 'Fail'
+    }
+    It 'fails on an inconsistent WMI repository and asks for a look at unknown wording' {
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand { 'WMI repository is INCONSISTENT' }
+        (Test-SctDeviceWmiRepository).Status | Should -Be 'Fail'
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand { 'Das WMI-Repository ist konsistent' }
+        (Test-SctDeviceWmiRepository).Status | Should -Be 'Investigate'
+    }
+    It 'fails when a dependent service is disabled' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Disabled' } }
+        $r = Test-SctDeviceDependentService
+        $r.Status | Should -Be 'Fail'
+        @($r.Data.Problem).Count | Should -Be 4
+    }
+    It 'warns on old or missing hardware inventory' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { [pscustomobject]@{ LastCycleStartedDate = (Get-Date).AddDays(-40) } }
+        (Test-SctDeviceHardwareInventory).Status | Should -Be 'Warning'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { }
+        (Test-SctDeviceHardwareInventory).Status | Should -Be 'Warning'
+    }
+    It 'fails in provisioning mode' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { 'true' }
+        (Test-SctDeviceProvisioningMode).Status | Should -Be 'Fail'
+    }
+    It 'warns on a pending restart and on low disk space' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        (Test-SctDevicePendingRestart).Status | Should -Be 'Warning'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { [pscustomobject]@{ DeviceID = 'C:'; FreeSpace = 3GB } }
+        (Test-SctDeviceDiskSpace).Status | Should -Be 'Warning'
+    }
+    It 'decodes the co-management value' {
+        $r = Test-SctDeviceCoManagement
+        $r.Data.CoManaged | Should -Be $true
+        @($r.Data.Workloads) -contains 'Windows Update policies' | Should -Be $true
+        @($r.Data.Workloads) -contains 'Compliance policies' | Should -Be $false
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { $null }
+        (Test-SctDeviceCoManagement).Data.CoManaged | Should -Be $false
+    }
+    It 'warns when the device has no Intune enrollment' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistrySubKey { [pscustomobject]@{ ProviderID = 'Other' } }
+        (Test-SctDeviceMdmEnrollment).Status | Should -Be 'Warning'
+    }
+    It 'words the join state and keeps no tenant name' {
+        $r = Test-SctDeviceJoinState
+        $r.Data.State | Should -Be 'Microsoft Entra hybrid joined'
+        ($r | ConvertTo-Json -Depth 5) | Should -Not -Match 'Contoso'
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand { 'no such lines' }
+        (Test-SctDeviceJoinState).Status | Should -Be 'Investigate'
+    }
+    It 'fails on an expired certificate and warns on one expiring soon' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCertificateList { [pscustomobject]@{ Store = $Store; Subject = 'CN=x'; Issuer = 'CN=Microsoft Intune MDM Device CA'; NotAfter = (Get-Date).AddDays(-3) } }
+        (Test-SctDeviceCertificate).Status | Should -Be 'Fail'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCertificateList { [pscustomobject]@{ Store = $Store; Subject = 'CN=x'; Issuer = 'CN=Microsoft Intune MDM Device CA'; NotAfter = (Get-Date).AddDays(10) } }
+        (Test-SctDeviceCertificate).Status | Should -Be 'Warning'
+    }
+    It 'warns when every update class points at WSUS' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
+            if ($Name -eq 'WUServer') { return 'http://wsus01.contoso.com:8530' }
+            if ($Name -eq 'UseWUServer') { return 1 }
+            if ($Name -like 'SetPolicyDriven*') { return 1 }
+            $null
+        }
+        (Test-SctDeviceUpdateSource).Status | Should -Be 'Warning'
+    }
+    It 'turns a check that throws into Investigate' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { throw 'Invalid namespace' }
+        $rows = @(Invoke-SctDeviceCheck -NoSave)
+        @($rows | Where-Object { $_.Id -eq 'SCT.DEV.001' })[0].Status | Should -Be 'Investigate'
+    }
+    It 'never repairs when no repair is named' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Disabled' } }
+        $null = @(Invoke-SctDeviceCheck -NoSave)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'runs only the named repair, and only when its check found the problem' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Disabled' } }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientService -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Set CcmExec Automatic'
+    }
+    It 'does not run a named repair on a healthy device' {
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientService, ProvisioningMode, HardwareInventory -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'changes nothing with -WhatIf' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { 'true' }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ProvisioningMode -WhatIf)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'refuses an unknown repair name' {
+        { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw
+    }
+    It 'saves results locally and posts only to an https address' {
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N'))
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
+        Set-Content -LiteralPath $file -Value (@{ LocalPath = $dir; ResultUri = 'https://results.contoso.com/api'; Repair = @('ClientService') } | ConvertTo-Json)
+        $null = @(Invoke-SctDeviceCheck -SettingsPath $file 3>$null)
+        Test-Path (Join-Path $dir 'results.json') | Should -Be $true
+        Test-Path (Join-Path $dir 'device.log') | Should -Be $true
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Post https://results.contoso.com/api'
+        $global:SctDevTestCalls = @()
+        Set-Content -LiteralPath $file -Value (@{ LocalPath = $dir; ResultUri = 'http://results.contoso.com/api' } | ConvertTo-Json)
+        $null = @(Invoke-SctDeviceCheck -SettingsPath $file)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Remove-Item -LiteralPath $dir -Recurse -Force; Remove-Item -LiteralPath $file -Force
+    }
+    It 'writes one short summary line' {
+        $line = Get-SctDeviceSummaryLine -Result @(Invoke-SctDeviceCheck -NoSave)
+        $line | Should -Match '^SccmToolkit device'
+        $line.Length -le 2000 | Should -Be $true
+    }
+    It 'exports a detect file alone without repairs, and a pair with the named repair only' {
+        $out = Join-Path ([IO.Path]::GetTempPath()) ("sctexp" + [guid]::NewGuid().ToString('N'))
+        $files = @(Export-SctDeviceScript -Target IntuneRemediation -OutputPath $out)
+        @($files | Where-Object { $_ -match 'Remediate' }).Count | Should -Be 0
+        $files = @(Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -OutputPath $out)
+        $fix = Get-Content -LiteralPath (@($files | Where-Object { $_ -match 'Remediate' })[0]) -Raw
+        $fix | Should -Match "(?m)^\`$rows = @\(Invoke-SctDeviceCheck -Repair @\('ClientService'\) "
+        $fix | Should -Not -Match "-Repair @\('ClientService', "
+        $det = Get-Content -LiteralPath (@($files | Where-Object { $_ -match 'Detect' })[0]) -Raw
+        $det | Should -Match "'SCT.DEV.002'"
+        $det | Should -Match '(?m)^\$rows = @\(Invoke-SctDeviceCheck\)'
+        $det | Should -Not -Match '(?m)^\$rows = @\(Invoke-SctDeviceCheck -Repair'
+        Remove-Item -LiteralPath $out -Recurse -Force
+    }
+    It 'asks for the target when none is given' {
+        Mock -ModuleName SccmToolkit.Device Read-SctDeviceChoice { '3' }
+        $out = Join-Path ([IO.Path]::GetTempPath()) ("sctexp" + [guid]::NewGuid().ToString('N'))
+        $files = @(Export-SctDeviceScript -OutputPath $out)
+        ($files -join '|') | Should -Match 'ConfigMgrRunScript'
+        Remove-Item -LiteralPath $out -Recurse -Force
+    }
+}

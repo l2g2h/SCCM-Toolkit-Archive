@@ -13,6 +13,7 @@ Written so that someone who has never seen this project, including the maintaine
 | [07-status-and-roadmap.md](07-status-and-roadmap.md) | What is verified, what is not, what is held, what comes next |
 | [08-microsoft-365-pack-plan.md](08-microsoft-365-pack-plan.md) | The Intune and Microsoft Entra half, as a Maester pack: what Maester already tests, the gap, 23 proposed rows, which are built |
 | [09-device-side-plan.md](09-device-side-plan.md) | Research only, nothing built: readiness checks on the device, client removal, update scan source clean-up, and how the community delivers them |
+| [10-device-checks.md](10-device-checks.md) | The device module: 16 checks, five repairs that run only when named, settings, results, and files for Intune, Configuration Manager and Group Policy |
 | [../maester-pack/configmgr-migration/README.md](../maester-pack/configmgr-migration/README.md) | The pack itself: its tests, how to run it, how it is built, how to add a test |
 
 Also in the repository root: [README.md](../README.md) (short start page), [CONTRIBUTING.md](../CONTRIBUTING.md), [CHANGELOG.md](../CHANGELOG.md), [LICENSE](../LICENSE).

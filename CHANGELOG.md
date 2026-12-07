@@ -2,6 +2,17 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Device module 0.1.0 (unreleased, not yet run on a real device)
+
+- New module `src/SccmToolkit.Device`: 16 checks that run on a Windows device (`SCT.DEV.001` to `016`): client
+  health, co-management, join state, certificates, readiness to remove the client.
+- Five repairs (ClientService, WmiRepository, DependentService, HardwareInventory, ProvisioningMode). None runs
+  unless named with `-Repair`; a settings file cannot switch one on; `-WhatIf` is honoured.
+- `Export-SctDeviceScript` writes self-contained files for Intune Remediations, an Intune Win32 app, Configuration
+  Manager Run Scripts, a Configuration Manager package, or Group Policy, holding only the repairs named.
+- Results: local `results.json` and `device.log`; optional file share copy and https post, both off by default.
+- Documentation: `docs/10-device-checks.md`. Tests: `tests/SccmToolkit.Device.Tests.ps1`.
+
 ## 0.12.1 (2026-12-07)
 
 From the second run on the live lab site (0.12.0, 52 checks, 7 seconds, none failed to read).

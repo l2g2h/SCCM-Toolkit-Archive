@@ -1,0 +1,143 @@
+# Device checks and opt-in repairs (module SccmToolkit.Device)
+
+State: first version, 0.1.0. Built and unit-tested with made-up data. **Not yet run on a real device.** Nothing
+here has been uploaded to Intune or Configuration Manager.
+
+The site module looks at the site from the outside. This module runs ON a Windows device and answers three
+questions: is the Configuration Manager client healthy, how is the device joined and co-managed, and is it ready
+to have the client removed.
+
+## The rule about repairs
+
+A run without `-Repair` changes nothing on the device except its own results folder.
+
+A repair runs only when both are true:
+
+1. its name was given to `-Repair` on the command line (or was named when a file was exported), and
+2. the check it belongs to reported Fail or Warning on that device.
+
+A settings file cannot switch a repair on. A name such as `Repair` or `Fix` in a settings file is refused with a
+warning. `-WhatIf` shows what each named repair would do and changes nothing.
+
+## Run it by hand
+
+Run in an elevated PowerShell window on the device.
+
+```powershell
+Import-Module .\src\SccmToolkit.Device\SccmToolkit.Device.psd1 -Force
+Invoke-SctDeviceCheck | Format-Table Id, Status, Summary -Wrap      # checks only
+Get-SctDeviceRepair | Format-Table -Wrap                             # what repairs exist
+Invoke-SctDeviceCheck -Repair ClientService, ProvisioningMode -WhatIf
+Invoke-SctDeviceCheck -Repair ClientService
+```
+
+## Checks
+
+| Id | Check | Reads | Verdict | Repair |
+|---|---|---|---|---|
+| SCT.DEV.001 | Client version | service CcmExec; WMI root\ccm SMS_Client | Info with no minimum set; else Pass or Warning; Skipped without a client | |
+| SCT.DEV.002 | Client service running, automatic | service CcmExec | Fail when not running or disabled; Warning when not Automatic | ClientService |
+| SCT.DEV.003 | WMI repository consistent | winmgmt /verifyrepository | Fail when inconsistent; Investigate on unknown wording (English only) | WmiRepository |
+| SCT.DEV.004 | Assigned site and management point | WMI root\ccm SMS_Authority | Fail when no site; else Info | |
+| SCT.DEV.005 | Services the client depends on | BITS, wuauserv, Winmgmt, CryptSvc | Fail when one is missing or disabled | DependentService |
+| SCT.DEV.006 | Hardware inventory age | WMI root\ccm\invagt InventoryActionStatus | Warning when never run or older than MaxHardwareInventoryDays | HardwareInventory |
+| SCT.DEV.007 | Provisioning mode | registry CCM\CcmExec ProvisioningMode | Fail when true | ProvisioningMode |
+| SCT.DEV.008 | Client cache | WMI root\ccm\SoftMgmtAgent CacheConfig | Info | |
+| SCT.DEV.009 | Pending restart | two registry keys | Warning when either exists | |
+| SCT.DEV.010 | Free space on the system drive | Win32_LogicalDisk | Warning under MinFreeDiskGB | |
+| SCT.DEV.011 | Co-management value and workloads | registry CCM CoManagementFlags | Info | |
+| SCT.DEV.012 | Intune enrollment | registry Enrollments, ProviderID MS DM Server | Pass one; Warning none; Investigate several | |
+| SCT.DEV.013 | Join state | dsregcmd /status | Info; tenant and device Ids are not kept | |
+| SCT.DEV.014 | Management certificates | stores My and SMS: subject, issuer, end date | Fail expired; Warning within CertificateWarningDays; Info none found | |
+| SCT.DEV.015 | Windows Update scan source | registry Policies\...\WindowsUpdate | Warning when every update class points at WSUS; else Info | |
+| SCT.DEV.016 | Intune Management Extension | service IntuneManagementExtension | Info | |
+
+A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
+(the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
+
+## Repairs
+
+| Name | Belongs to | Changes |
+|---|---|---|
+| ClientService | SCT.DEV.002 | Sets service CcmExec to Automatic and starts it |
+| WmiRepository | SCT.DEV.003 | Runs `winmgmt /salvagerepository` (the heaviest one; asks for confirmation when run by hand) |
+| DependentService | SCT.DEV.005 | Start type only, only for a Disabled service: BITS and wuauserv to Manual, Winmgmt and CryptSvc to Automatic |
+| HardwareInventory | SCT.DEV.006 | Asks the client to start a hardware inventory cycle |
+| ProvisioningMode | SCT.DEV.007 | Calls the client's SetClientProvisioningMode with false |
+
+Not built: reinstalling the client and removing the client. Removal belongs to the change-script chapter.
+
+## Settings
+
+Every limit and switch is in the DEFAULTS block at the top of `SccmToolkit.Device.psm1`. Two ways to change one:
+edit that block, or leave it alone and pass `-SettingsPath file.json` holding only the names to change.
+
+| Name | Default | Meaning |
+|---|---|---|
+| MinimumClientVersion | empty | Empty: report the version, judge nothing |
+| MaxHardwareInventoryDays | 10 | The classic client-health tool's default |
+| MinFreeDiskGB | 10 | The classic client-health tool's default |
+| CertificateWarningDays | 30 | This tool's own choice |
+| SkipCheck | none | Check Ids to leave out |
+| LocalPath | %ProgramData%\SccmToolkit\Device | Folder for results.json and device.log |
+| ResultShare | empty (off) | Share to copy the results file to, as `<computer name>.json` |
+| ResultUri | empty (off) | https address to post the results JSON to; http is refused |
+
+## Results
+
+Always: `results.json` (tool, version, computer name, time, result rows, repair records) and `device.log` in
+LocalPath. Optional, each off until filled in: a copy to a file share, and an https post of the same JSON. A failed
+copy or post is written to the log and never fails the run. A receiving service for the post is not built yet.
+
+Results hold the computer name, the site code, a management point name and possibly a WSUS address. Keep them out
+of public places.
+
+## Files for deployment
+
+```powershell
+Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -OutputPath .\out
+Export-SctDeviceScript -OutputPath .\out          # asks where the files will be used
+```
+
+The files are self-contained copies of the module (about 68 KB) with a short ending. Only the repairs named at
+export are written into them.
+
+| Target | Files | Where they go |
+|---|---|---|
+| IntuneRemediation | Detect-SccmToolkitDevice.ps1, and Remediate-SccmToolkitDevice.ps1 when repairs are named | Intune admin center > Devices > Manage devices > Scripts and remediations |
+| ConfigMgrRunScript | SccmToolkit-Device.ps1 | Console > Software Library > Scripts (must be approved) |
+| IntuneWin32 | SccmToolkit-Device.ps1, Install.cmd, README.txt | Wrap the folder with Microsoft's Win32 Content Prep Tool |
+| ConfigMgrPackage | same folder | Content source of a package or application |
+| GroupPolicy | SccmToolkit-Device.ps1, README.txt | A share; startup script or scheduled task |
+
+Intune facts used (Microsoft Learn, read 2026-12-07): the repair file runs only when the detect file exits 1;
+output is kept to 2,048 characters; files must be UTF-8. The detect file exits 1 when a check that has a named
+repair reports Fail or Warning; with no repairs named, when any check reports Fail.
+Source: https://learn.microsoft.com/intune/device-management/tools/deploy-remediations
+
+Run Scripts facts used: parameters may be integer, string or list; a script must be approved before it runs.
+Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
+
+## Decided by the maintainer (2026-12-07)
+
+- A second module plus a generated single file.
+- Defaults at the top of the file, with a JSON file or editing the block as the two ways to change them.
+- Repairs must be named; an export command writes files for a named delivery route and asks when none is given.
+- Local JSON and log always; file share and web post as options; a receiving service wanted (design to follow).
+
+## Chosen by the builder, to be confirmed
+
+| Choice | Value now |
+|---|---|
+| Limits | 10 days hardware inventory, 10 GB free disk (classic tool's), 30 days certificates (own) |
+| Verdicts | as in the check table above |
+| A named repair runs only when its check found the problem | yes |
+| Detect file exit 1 rule | as written above |
+| Log format | plain text lines, not the CMTrace format |
+| Co-management bits 8, 32, 64, 128 | commonly published values; only 2, 4 and 16 confirmed on Microsoft Learn |
+| Size limits of Intune and Run Scripts files | not looked up yet |
+
+## Sources and licence note
+
+All code is new. Ideas for which things to check came from reading public client-health tools; no code was copied.
+Each check's help names the Microsoft Learn page behind it.

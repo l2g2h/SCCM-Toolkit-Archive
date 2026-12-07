@@ -2730,8 +2730,9 @@ function Test-SctProviderAndDatabase {
     .OUTPUTS
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    NOT VERIFIED against the console. All names were seen on a live 2603 site. The result holds server and
-    account names: keep saved results out of public places.
+    NOT VERIFIED against the console. All names were seen on a live 2603 site. On that site the database
+    list came back as one comma-separated value, which 0.12.0 did not read (the database name stayed empty);
+    fixed in 0.12.1. The result holds server and account names: keep saved results out of public places.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-the-sms-provider
     #>
@@ -2756,9 +2757,12 @@ function Test-SctProviderAndDatabase {
     $sqlRole = $sqlRoles | Select-Object -First 1
     $databaseName = $null
     if ($sqlRole) {
-        # The list reads: "SMS Database", <server>, <database name>.
+        # The list reads: "SMS Database", <server>, <database name>. A live 2603 site returns it as ONE value
+        # with commas inside ("SMS Database, server, name"), so the values are joined and split again; that
+        # reads both shapes.
         $values = @(@($sqlRole.PropLists) | Where-Object { $_ -and $_.PropertyListName -eq 'Databases' } | ForEach-Object { $_.Values })
-        if ($values.Count -ge 3) { $databaseName = [string]$values[2] }
+        $parts = @((($values | ForEach-Object { [string]$_ }) -join ',') -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($parts.Count -ge 3) { $databaseName = $parts[2] }
     }
     $accounts = @(@('SQL Server Service Logon Account', 'SQL Server Agent Service Logon Account') |
             ForEach-Object { [string](Get-SctSciProperty -Item $sqlRole -Name $_ -Slot Value2) } | Where-Object { $_ } | Sort-Object -Unique)

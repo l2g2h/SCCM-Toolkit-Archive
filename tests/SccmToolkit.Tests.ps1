@@ -1221,6 +1221,16 @@ Describe 'Test-SctProviderAndDatabase' {
         $r.Data.DatabaseName | Should -Be 'CM_CON'
         $r.Data.SqlServiceAccounts | Should -Be 'CONTOSO\svc-sql'
     }
+    It 'reads the database name when the list comes back as one comma-separated value (as a live 2603 site returns it)' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SysResUse') {
+                return [pscustomobject]@{ RoleName = 'SMS SQL Server'; NetworkOSPath = '\\CM01.contoso.com'; Props = @()
+                    PropLists = @([pscustomobject]@{ PropertyListName = 'Databases'; Values = @('SMS Database, CM01.contoso.com, CM_CON') }) }
+            }
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS SQL Server'; SiteCode = 'CON' }
+        }
+        (Test-SctProviderAndDatabase -SiteCode CON).Data.DatabaseName | Should -Be 'CM_CON'
+    }
     It 'returns Investigate when neither role is returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctProviderAndDatabase -SiteCode CON).Status | Should -Be 'Investigate'

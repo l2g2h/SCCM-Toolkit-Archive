@@ -594,7 +594,7 @@ Lists the SMS Provider servers and the site database server.
 - **Reads**: SMS_SystemResourceList rows with RoleName "SMS Provider" and "SMS SQL Server" (the servers); and SMS_SCI_SysResUse for "SMS SQL Server": property list "Databases" (the database name) and properties "SQL Server Service Logon Account" and "SQL Server Agent Service Logon Account" (Value2).
 - **Decides**: always Info. Investigate when neither role is returned.
 - **Why**: these are the servers this toolkit connects to and the ones to clean up last. The SQL Server service accounts are accounts the site depends on, to find and retire with it.
-- **Note**: NOT VERIFIED against the console. All names were seen on a live 2603 site. The result holds server and account names: keep saved results out of public places.
+- **Note**: NOT VERIFIED against the console. All names were seen on a live 2603 site. On that site the database list came back as one comma-separated value, which 0.12.0 did not read (the database name stayed empty); fixed in 0.12.1. The result holds server and account names: keep saved results out of public places.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-the-sms-provider
 
 ## SCT.REPL.007 Collections and maintenance windows

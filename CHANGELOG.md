@@ -2,6 +2,13 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## 0.12.1 (2026-12-07)
+
+From the second run on the live lab site (0.12.0, 52 checks, 7 seconds, none failed to read).
+
+- SCT.INV.005 SMS Providers and site database server: the database name stayed empty because the site returns the database list as one comma-separated value. Both shapes are now read.
+- Seen with a row for the first time on a live site: SCT.INV.003 (one distribution point) and the catalog read of SCT.REPL.006 (no catalog listed).
+
 ## 0.12.0 (2026-12-07)
 
 Written from a read-only snapshot of a live 2603 site. The module now has 52 checks.

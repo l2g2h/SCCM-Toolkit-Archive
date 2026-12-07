@@ -66,7 +66,7 @@ In rough order. Each item is decided with the maintainer before it is built.
 3. Skip handling is built (0.10.0) with the first two checks that read Windows on the site server. Next of this kind: the other site systems (not only the site server), SQL Server checks (a second kind of access), registry-based hardening settings.
 4. The rest of the 42-item check list (Medium and Low items), and more site operations checks.
 5. Site documentation export (a written description of the site, for the record before decommission).
-6. Client health checks, written new from a check list.
+6. Client health checks, written new from a check list. The candidate list and what it is waiting for are in [09-device-side-plan.md](09-device-side-plan.md).
 
 **Microsoft 365 side (planned as a Maester pack, separate repository)**
 
@@ -76,7 +76,7 @@ In rough order. Each item is decided with the maintainer before it is built.
 **Scripts that change things (separate from the assessment)**
 
 9. Application migration to Intune Win32 apps, built on an MIT-licensed base.
-10. Client removal and cleanup of Windows Update scan-source settings.
+10. Client removal and cleanup of Windows Update scan-source settings. Researched, not built: [09-device-side-plan.md](09-device-side-plan.md).
 
 **Reporting**
 

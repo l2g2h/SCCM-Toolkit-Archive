@@ -20,6 +20,7 @@ Written from a read-only snapshot of a live 2603 site. The module now has 52 che
 - The communication check carries the Id the check list gives it, SCT.CLOUD.004.
 - New `Export-SctCombinedReport`: one HTML page from two saved runs, the site assessment and the Microsoft 365 pack. It shows seven migration topics side by side (the site's finding next to Intune's), then every site check and every pack test. Each side keeps its own status words; nothing is translated and there is no overall score. The pairs are the table `$script:SctPairTable`. First version, for the maintainer to react to.
 - All nineteen new checks report **Info** (facts only). Whether any of them should warn or fail is a decision for the maintainer and is not built.
+- New page `docs/09-device-side-plan.md`: research only. Candidate checks that would run on a device (is it ready to lose its client), how client removal and update scan source clean-up are done and delivered, and the decisions it waits for. Nothing in it is built.
 - Snapshot tool: new switch `-SkipRowCounts` for large or production sites; four class names corrected (`SMS_ServiceWindow`, `SMS_CM_UpdatePackages`, `SMS_Scripts`; `SMS_StatusMessageQuery` dropped).
 - Snapshot tool: values in name-and-value rows are now hidden by the setting's name (certificate hashes were written to file 07), and classes with no row or one row show a count instead of "FAILED".
 

@@ -2,6 +2,15 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## 0.12.1 (2026-12-07)
+
+From the second run on the live lab site (0.12.0, 52 checks, 7 seconds, none failed to read).
+
+- SCT.INV.005 SMS Providers and site database server: the database name stayed empty because the site returns the database list as one comma-separated value. Both shapes are now read.
+- Three more fact checks (Info), 55 in all: SCT.SEC.005 `Test-SctSigningAndEncryption` (require signing, require SHA-256, use encryption, client approval), SCT.SUP.004 `Test-SctUpdateClientSetting` (software update switches in the default client settings), SCT.INV.007 `Test-SctReportingPoint`.
+- SCT.CLIENT.004 is verified on 2603 for the off state (compared with the console).
+- Seen with a row for the first time on a live site: SCT.INV.003 (one distribution point) and the catalog read of SCT.REPL.006 (no catalog listed).
+
 ## 0.12.0 (2026-12-07)
 
 Written from a read-only snapshot of a live 2603 site. The module now has 52 checks.

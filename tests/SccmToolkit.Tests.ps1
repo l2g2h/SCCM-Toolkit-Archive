@@ -582,7 +582,7 @@ Describe 'Verified marker' {
         $checks.Count | Should -BeGreaterThan 20
         @($checks | Where-Object { $null -eq $_.Verified }).Count | Should -Be 0
         # Four so far, all compared with the console on a 2603 lab site. Change this with the table.
-        @($checks | Where-Object { $_.Verified } | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('SCT.CLIENT.001', 'SCT.CLIENT.003', 'SCT.OPS.001', 'SCT.SEC.005')
+        @($checks | Where-Object { $_.Verified } | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('SCT.CLIENT.001', 'SCT.CLIENT.003', 'SCT.CLOUD.004', 'SCT.OPS.001')
         ($checks | Where-Object { $_.Id -eq 'SCT.OPS.001' }).VerifiedOn | Should -Be '2603'
     }
     It 'is carried on a result row' {
@@ -1107,5 +1107,229 @@ Describe 'Test-SctMaintenanceTask' {
     It 'returns Investigate when no task is returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctMaintenanceTask -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+# ---- Inventory and replacement checks added in 0.12.0 (Ids from the agreed check list). ----
+Describe 'Test-SctActiveDirectoryPublishing' {
+    It 'reports the forests and the client install properties' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SiteDefinition') {
+                return [pscustomobject]@{ SiteCode = 'CON'; PropLists = @([pscustomobject]@{ PropertyListName = 'Forest Publishing List'; Values = @('contoso.com') }) }
+            }
+            [pscustomobject]@{ ComponentName = 'SMS_CLIENT_CONFIG_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'Advanced Client Command Line'; Value = 0; Value1 = 'SMSSITECODE=CON' }) }
+        }
+        $r = Test-SctActiveDirectoryPublishing -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Published | Should -Be $true
+        $r.Data.Forests | Should -Be 'contoso.com'
+        $r.Data.ClientInstallProperties | Should -Be 'SMSSITECODE=CON'
+    }
+    It 'says so when the site does not publish' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SiteDefinition') { return [pscustomobject]@{ SiteCode = 'CON'; PropLists = @() } }
+        }
+        $r = Test-SctActiveDirectoryPublishing -SiteCode CON
+        $r.Data.Published | Should -Be $false
+        $r.Summary | Should -Match 'does not publish'
+    }
+    It 'returns Investigate when the site definition is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctActiveDirectoryPublishing -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctClientVersion' {
+    It 'counts clients per version, most common first' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ResourceId = 1; ClientVersion = '5.00.9128.1007' }
+            [pscustomobject]@{ ResourceId = 2; ClientVersion = '5.00.9146.1000' }
+            [pscustomobject]@{ ResourceId = 3; ClientVersion = '5.00.9146.1000' }
+        }
+        $r = Test-SctClientVersion -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Clients | Should -Be 3
+        $r.Data.VersionCount | Should -Be 2
+        $r.Data.Versions[0].Version | Should -Be '5.00.9146.1000'
+        $r.Data.Versions[0].Clients | Should -Be 2
+    }
+    It 'handles a site with no client' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctClientVersion -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Clients | Should -Be 0
+    }
+}
+
+Describe 'Test-SctHierarchy' {
+    It 'names the site types' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ SiteCode = 'CAS'; SiteName = 'Contoso central'; Type = 4; ReportingSiteCode = ''; Version = '5.00.9146.1000'; ServerName = 'CAS01.contoso.com' }
+            [pscustomobject]@{ SiteCode = 'CON'; SiteName = 'Contoso'; Type = 2; ReportingSiteCode = 'CAS'; Version = '5.00.9146.1000'; ServerName = 'CM01.contoso.com' }
+            [pscustomobject]@{ SiteCode = 'S01'; SiteName = 'Branch'; Type = 1; ReportingSiteCode = 'CON'; Version = '5.00.9146.1000'; ServerName = 'BR01.contoso.com' }
+        }
+        $r = Test-SctHierarchy -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 3
+        ($r.Data.Sites | Where-Object SiteCode -eq 'S01').Type | Should -Be 'Secondary site'
+        $r.Summary | Should -Match '1 central administration site'
+    }
+    It 'returns Investigate when no site is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctHierarchy -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctSiteSystemRole' {
+    It 'groups roles by server without regard to case' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ServerName = 'CM01.CONTOSO.COM'; RoleName = 'SMS Component Server'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Management Point'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'DP01.contoso.com'; RoleName = 'SMS Distribution Point'; SiteCode = 'CON' }
+        }
+        $r = Test-SctSiteSystemRole -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.ServerCount | Should -Be 2
+        $r.Data.RoleCount | Should -Be 3
+        @($r.Data.Servers[0].Roles).Count | Should -Be 2
+    }
+    It 'returns Investigate when nothing is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSiteSystemRole -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctProviderAndDatabase' {
+    It 'reads the servers, the database name and the service accounts' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SysResUse') {
+                return [pscustomobject]@{ RoleName = 'SMS SQL Server'; NetworkOSPath = '\\SQL01.contoso.com'
+                    Props = @(
+                        [pscustomobject]@{ PropertyName = 'SQL Server Service Logon Account'; Value = 0; Value2 = 'CONTOSO\svc-sql' }
+                        [pscustomobject]@{ PropertyName = 'SQL Server Agent Service Logon Account'; Value = 0; Value2 = 'CONTOSO\svc-sql' })
+                    PropLists = @([pscustomobject]@{ PropertyListName = 'Databases'; Values = @('SMS Database', 'SQL01.contoso.com', 'CM_CON') }) }
+            }
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Provider'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'SQL01.contoso.com'; RoleName = 'SMS SQL Server'; SiteCode = 'CON' }
+        }
+        $r = Test-SctProviderAndDatabase -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Providers | Should -Be 'cm01.contoso.com'
+        $r.Data.DatabaseServers | Should -Be 'sql01.contoso.com'
+        $r.Data.DatabaseName | Should -Be 'CM_CON'
+        $r.Data.SqlServiceAccounts | Should -Be 'CONTOSO\svc-sql'
+    }
+    It 'returns Investigate when neither role is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctProviderAndDatabase -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctCollection' {
+    It 'keeps built-in collections apart and adds up maintenance windows' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'SMS00001'; Name = 'All Systems'; CollectionType = 2; IsBuiltIn = $true; ServiceWindowsCount = 0; MemberCount = 10 }
+            [pscustomobject]@{ CollectionID = 'CON00010'; Name = 'Servers patch group A'; CollectionType = 2; IsBuiltIn = $false; ServiceWindowsCount = 2; MemberCount = 40 }
+            [pscustomobject]@{ CollectionID = 'CON00011'; Name = 'Pilot users'; CollectionType = 1; IsBuiltIn = $false; ServiceWindowsCount = 0; MemberCount = 0 }
+        }
+        $r = Test-SctCollection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.BuiltIn | Should -Be 1
+        $r.Data.DeviceCollections | Should -Be 1
+        $r.Data.UserCollections | Should -Be 1
+        $r.Data.EmptyCollections | Should -Be 1
+        $r.Data.WithMaintenanceWindows | Should -Be 1
+        $r.Data.MaintenanceWindows | Should -Be 2
+    }
+    It 'works for a site with only built-in collections' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'SMS00001'; Name = 'All Systems'; CollectionType = 2; IsBuiltIn = $true; ServiceWindowsCount = 0; MemberCount = 10 }
+        }
+        $r = Test-SctCollection -SiteCode CON
+        $r.Data.MaintenanceWindows | Should -Be 0
+        $r.Summary | Should -Match '0 collection\(s\) of your own'
+    }
+    It 'returns Investigate when no collection is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCollection -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctClientSetting' {
+    It 'counts custom settings and those deployed' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ SettingsID = 1; Name = 'Servers'; Type = 1; Priority = 2; Enabled = $true; AssignmentCount = 1 }
+            [pscustomobject]@{ SettingsID = 2; Name = 'Kiosk users'; Type = 2; Priority = 1; Enabled = $true; AssignmentCount = 0 }
+        }
+        $r = Test-SctClientSetting -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Deployed | Should -Be 1
+        $r.Data.Settings[0].Kind | Should -Be 'User'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctClientSetting -SiteCode CON).Summary | Should -Match 'No custom client settings'
+    }
+}
+
+Describe 'Test-SctConfigurationBaseline' {
+    It 'counts baselines and those deployed' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CI_ID = 1; LocalizedDisplayName = 'Server hardening'; IsAssigned = $true; IsEnabled = $true; AssignedCount = 1 }
+            [pscustomobject]@{ CI_ID = 2; LocalizedDisplayName = 'Old test'; IsAssigned = $false; IsEnabled = $true; AssignedCount = 0 }
+        }
+        $r = Test-SctConfigurationBaseline -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Deployed | Should -Be 1
+        $r.Data.DeployedNames | Should -Be 'Server hardening'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctConfigurationBaseline -SiteCode CON).Data.Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctOsDeploymentContent' {
+    It 'counts each kind and the boot images made by setup' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_BootImagePackage') {
+                [pscustomobject]@{ PackageID = 'CON00002'; DefaultImage = $true }
+                [pscustomobject]@{ PackageID = 'CON00003'; DefaultImage = $true }
+                [pscustomobject]@{ PackageID = 'CON00020'; DefaultImage = $false }
+            }
+            elseif ($Query -match 'SMS_DriverPackage') { [pscustomobject]@{ PackageID = 'CON00030' } }
+        }
+        $r = Test-SctOsDeploymentContent -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.BootImages | Should -Be 3
+        $r.Data.BootImagesMadeBySetup | Should -Be 2
+        $r.Data.OperatingSystemImages | Should -Be 0
+        $r.Data.DriverPackages | Should -Be 1
+    }
+}
+
+Describe 'Test-SctEntraConnection' {
+    It 'reports nothing connected' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctEntraConnection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Summary | Should -Match 'No Microsoft Entra tenant'
+    }
+    It 'counts tenants, app registrations and expired secrets' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_AAD_Tenant_Ex') { [pscustomobject]@{ ID = 1 } }
+            elseif ($Query -match 'SMS_AAD_Application_Ex') {
+                [pscustomobject]@{ ID = 1; IsClientApp = $false; SecretKeyExpiry = [datetime]'2026-01-01' }
+                [pscustomobject]@{ ID = 2; IsClientApp = $true; SecretKeyExpiry = $null }
+            }
+            elseif ($Query -match 'SMS_Azure_CloudService') { [pscustomobject]@{ ID = 1; ServiceType = 2 } }
+        }
+        $r = Test-SctEntraConnection -SiteCode CON -AsOf ([datetime]'2026-12-07')
+        $r.Data.Tenants | Should -Be 1
+        $r.Data.AppRegistrations | Should -Be 2
+        $r.Data.ExpiredSecrets | Should -Be 1
+        $r.Data.CloudServices | Should -Be 1
     }
 }

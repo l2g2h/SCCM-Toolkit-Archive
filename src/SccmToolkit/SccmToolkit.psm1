@@ -93,12 +93,23 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.SRV.001'; Command = 'Test-SctSiteServerDisk'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SRV.002'; Command = 'Test-SctSiteServerAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
     # Added in 0.12.0, written from the names a live 2603 site showed (tools/Export-SctSiteSnapshot.ps1).
-    [pscustomobject]@{ Id = 'SCT.SEC.005'; Command = 'Test-SctClientCommunication'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLOUD.004'; Command = 'Test-SctClientCommunication'; Priority = 'High'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.CLIENT.004'; Command = 'Test-SctUpdateBasedClientInstall'; Priority = 'High'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.ACCT.002'; Command = 'Test-SctDiscoveryAccount'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.SUP.003'; Command = 'Test-SctUpdatePointConnection'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.JOIN.002'; Command = 'Test-SctCloudClientSetting'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.SITE.003'; Command = 'Test-SctMaintenanceTask'; Priority = 'Low'; DataSource = 'Documented' }
+    # Ids below follow the check list agreed with the maintainer (the Sheet's "Check list" tab).
+    [pscustomobject]@{ Id = 'SCT.CLIENT.005'; Command = 'Test-SctActiveDirectoryPublishing'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLIENT.007'; Command = 'Test-SctClientVersion'; Priority = 'Low'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.INV.001'; Command = 'Test-SctHierarchy'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.INV.002'; Command = 'Test-SctSiteSystemRole'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.INV.005'; Command = 'Test-SctProviderAndDatabase'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.007'; Command = 'Test-SctCollection'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.008'; Command = 'Test-SctClientSetting'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.004'; Command = 'Test-SctConfigurationBaseline'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.011'; Command = 'Test-SctOsDeploymentContent'; Priority = 'Low'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.CLOUD.003'; Command = 'Test-SctEntraConnection'; Priority = 'Medium'; DataSource = 'Undocumented' }
 )
 
 # Checks that have been compared with the console on a live site, and the Configuration Manager version of
@@ -114,7 +125,7 @@ $script:SctVerifiedTable = @{
     'SCT.OPS.001' = '2603'
     # 2026-12-07, lab site on 2603: site Properties > Communication Security showed "HTTPS or EHTTP",
     # revocation list check ticked, PKI client certificate not ticked: what the check read from the value 1248.
-    'SCT.SEC.005' = '2603'
+    'SCT.CLOUD.004' = '2603'
     # 2026-12-07, lab site on 2603: Client Push Installation Properties showed automatic push ticked and
     # NTLM fallback not ticked (the check had the second one backwards until this comparison), and the one
     # push account the check listed.
@@ -2092,7 +2103,7 @@ function Test-SctClientCommunication {
     .SYNOPSIS
     Reports how clients are allowed to talk to the site: HTTPS only, Enhanced HTTP, or plain HTTP.
     .DESCRIPTION
-    Check SCT.SEC.005.
+    Check SCT.CLOUD.004.
     READS: SMS_SCI_Component, component SMS_SITE_COMPONENT_MANAGER, property IISSSLState (a number made of
     flags), and SMS_SCI_SysResUse rows for management points and distribution points, property SslState.
     The flags are read as: 1024 = Enhanced HTTP (the site makes its own certificates for HTTP site systems);
@@ -2127,7 +2138,7 @@ function Test-SctClientCommunication {
         [string] $SiteServer = 'localhost',
         $CimSession
     )
-    $id = 'SCT.SEC.005'; $name = 'Client communication uses HTTPS or Enhanced HTTP'; $area = 'Security'
+    $id = 'SCT.CLOUD.004'; $name = 'Client communication uses HTTPS or Enhanced HTTP'; $area = 'Cloud attach'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http'
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_SITE_COMPONENT_MANAGER'" -f $SiteCode))
@@ -2464,6 +2475,567 @@ function Test-SctMaintenanceTask {
         $summary = "$($rows.Count - $off.Count) of $($rows.Count) maintenance tasks are on. Off: $($off -join '; ')."
     }
     New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctActiveDirectoryPublishing {
+    <#
+    .SYNOPSIS
+    Reports whether the site publishes itself to Active Directory, and the client install properties it publishes.
+    .DESCRIPTION
+    Check SCT.CLIENT.005.
+    READS: SMS_SCI_SiteDefinition for the site, property list "Forest Publishing List" (the forests the site
+    publishes to); and SMS_SCI_Component, component SMS_CLIENT_CONFIG_MANAGER, property
+    "Advanced Client Command Line" (Value1: the client install properties).
+    DECIDES: always Info. Investigate when the site definition is not returned.
+    WHY: a site published to Active Directory is found by any client setup that runs without properties, which
+    then assigns the device to the site again. The published records (System Management container) are also
+    something to remove from AD DS when the site is retired.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctActiveDirectoryPublishing -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. Both names were seen on a live 2603 site that publishes to one forest.
+    The result holds forest names: keep saved results out of public places.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties-published-to-active-directory-domain-services
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLIENT.005'; $name = 'Site and client install properties published to AD DS'; $area = 'Client deployment'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties-published-to-active-directory-domain-services'
+    $definition = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_SiteDefinition WHERE SiteCode='{0}'" -f $SiteCode)) | Select-Object -First 1
+    if (-not $definition) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'The site definition was not returned.'
+    }
+    $forests = @(@($definition.PropLists) | Where-Object { $_ -and $_.PropertyListName -eq 'Forest Publishing List' } |
+            ForEach-Object { $_.Values } | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_CLIENT_CONFIG_MANAGER'" -f $SiteCode))
+    $installProperties = [string](Get-SctSciProperty -Item ($components | Select-Object -First 1) -Name 'Advanced Client Command Line' -Slot Value1)
+    $data = [pscustomobject]@{ Published = ($forests.Count -gt 0); Forests = $forests; ClientInstallProperties = $installProperties }
+    if ($forests.Count -eq 0) {
+        $summary = 'The site does not publish to Active Directory.'
+    }
+    else {
+        $summary = "The site publishes to $($forests.Count) Active Directory forest(s). Clients installed without properties find the site there; remove the published records when the site is retired."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctClientVersion {
+    <#
+    .SYNOPSIS
+    Counts clients by client version.
+    .DESCRIPTION
+    Check SCT.CLIENT.007.
+    READS: SMS_R_System where Client = 1: ClientVersion.
+    DECIDES: always Info, with a count per version, most common first.
+    WHY: shows how current the installed clients are before they are removed or co-managed. Many versions, or
+    versions far behind the site, usually mean client upgrades are not reaching devices.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctClientVersion -SiteCode CON).Data.Versions
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. The property was seen on a live 2603 site. Reads one row per client, so
+    it takes longer on a large site. No judgement is made on which versions are too old.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/upgrade/upgrade-clients-for-windows-computers
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLIENT.007'; $name = 'Client versions in use'; $area = 'Client deployment'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/manage/upgrade/upgrade-clients-for-windows-computers'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT ResourceId, ClientVersion FROM SMS_R_System WHERE Client = 1')
+    $versions = @($rows | Group-Object -Property { [string]$_.ClientVersion } | Sort-Object -Property Count -Descending |
+            ForEach-Object { [pscustomobject]@{ Version = $_.Name; Clients = $_.Count } })
+    $data = [pscustomobject]@{ Clients = $rows.Count; VersionCount = $versions.Count; Versions = $versions }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No device with a client was returned.'
+    }
+    $top = $versions | Select-Object -First 1
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($rows.Count) client(s) on $($versions.Count) version(s). Most common: $($top.Version) ($($top.Clients))."
+}
+
+function Test-SctHierarchy {
+    <#
+    .SYNOPSIS
+    Lists the sites in the hierarchy: central administration site, primary sites and secondary sites.
+    .DESCRIPTION
+    Check SCT.INV.001.
+    READS: SMS_Site: SiteCode, SiteName, Type (1 = secondary, 2 = primary, 4 = central administration site),
+    ReportingSiteCode, Version, ServerName.
+    DECIDES: always Info. Investigate when no site is returned.
+    WHY: the hierarchy sets the removal order (secondary sites first, then primary sites, then the central
+    administration site) and how many servers the project covers.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctHierarchy -SiteCode CON).Data.Sites
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. Seen on a live 2603 site with one primary site only; a hierarchy with a
+    central administration site or secondary sites has not been read. The result holds server names.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/deploy/install/uninstall-sites-and-hierarchies
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.INV.001'; $name = 'Sites in the hierarchy'; $area = 'Site inventory'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/install/uninstall-sites-and-hierarchies'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT SiteCode, SiteName, Type, ReportingSiteCode, Version, ServerName FROM SMS_Site')
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'No site was returned.'
+    }
+    $typeNames = @{ 1 = 'Secondary site'; 2 = 'Primary site'; 4 = 'Central administration site' }
+    $sites = @($rows | ForEach-Object {
+            $typeName = "Type $($_.Type)"
+            if ($typeNames.ContainsKey([int]$_.Type)) { $typeName = $typeNames[[int]$_.Type] }
+            [pscustomobject]@{ SiteCode = [string]$_.SiteCode; Name = [string]$_.SiteName; Type = $typeName; ReportsTo = [string]$_.ReportingSiteCode; Version = [string]$_.Version; Server = [string]$_.ServerName }
+        } | Sort-Object Type, SiteCode)
+    $counts = @($sites | Group-Object Type | ForEach-Object { "$($_.Count) $($_.Name.ToLower())" })
+    $data = [pscustomobject]@{ Count = $sites.Count; Sites = $sites }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($sites.Count) site(s): $($counts -join ', ')."
+}
+
+function Test-SctSiteSystemRole {
+    <#
+    .SYNOPSIS
+    Lists every site system server and the roles it holds.
+    .DESCRIPTION
+    Check SCT.INV.002.
+    READS: SMS_SystemResourceList: ServerName, RoleName, SiteCode.
+    DECIDES: always Info, one entry per server with its roles. Investigate when nothing is returned.
+    WHY: this is the list of servers and roles to remove at decommission, and it shows which features are in
+    use (reporting, state migration, endpoint protection, cloud connection points).
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctSiteSystemRole -SiteCode CON).Data.Servers
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. A live 2603 site returned ten roles on one server. Role names are shown
+    as the site stores them ("SMS Management Point"), which is not always the console's wording. The result
+    holds server names: keep saved results out of public places.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/deploy/install/uninstall-sites-and-hierarchies
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.INV.002'; $name = 'Site systems and their roles'; $area = 'Site inventory'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/install/uninstall-sites-and-hierarchies'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT ServerName, RoleName, SiteCode FROM SMS_SystemResourceList')
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'No site system role was returned.'
+    }
+    # Server names come back in mixed case for the same server, so they are grouped without regard to case.
+    $servers = @($rows | Group-Object -Property { ([string]$_.ServerName).ToLower() } | Sort-Object Name | ForEach-Object {
+            [pscustomobject]@{
+                Server   = $_.Name
+                SiteCode = [string]($_.Group | Select-Object -First 1).SiteCode
+                Roles    = @($_.Group | ForEach-Object { [string]$_.RoleName } | Sort-Object -Unique)
+            }
+        })
+    $roleNames = @($rows | ForEach-Object { [string]$_.RoleName } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ ServerCount = $servers.Count; RoleCount = $roleNames.Count; Roles = $roleNames; Servers = $servers }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($servers.Count) site system server(s) holding $($roleNames.Count) different role(s)."
+}
+
+function Test-SctProviderAndDatabase {
+    <#
+    .SYNOPSIS
+    Lists the SMS Provider servers and the site database server.
+    .DESCRIPTION
+    Check SCT.INV.005.
+    READS: SMS_SystemResourceList rows with RoleName "SMS Provider" and "SMS SQL Server" (the servers); and
+    SMS_SCI_SysResUse for "SMS SQL Server": property list "Databases" (the database name) and properties
+    "SQL Server Service Logon Account" and "SQL Server Agent Service Logon Account" (Value2).
+    DECIDES: always Info. Investigate when neither role is returned.
+    WHY: these are the servers this toolkit connects to and the ones to clean up last. The SQL Server service
+    accounts are accounts the site depends on, to find and retire with it.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctProviderAndDatabase -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. All names were seen on a live 2603 site. The result holds server and
+    account names: keep saved results out of public places.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-the-sms-provider
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.INV.005'; $name = 'SMS Providers and site database server'; $area = 'Site inventory'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-the-sms-provider'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT ServerName, RoleName, SiteCode FROM SMS_SystemResourceList WHERE RoleName='SMS Provider' OR RoleName='SMS SQL Server'")
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'Neither an SMS Provider nor a site database server was returned.'
+    }
+    $providers = @($rows | Where-Object { $_.RoleName -eq 'SMS Provider' } | ForEach-Object { ([string]$_.ServerName).ToLower() } | Sort-Object -Unique)
+    $databaseServers = @($rows | Where-Object { $_.RoleName -eq 'SMS SQL Server' } | ForEach-Object { ([string]$_.ServerName).ToLower() } | Sort-Object -Unique)
+    $sqlRoles = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_SysResUse WHERE SiteCode='{0}' AND RoleName='SMS SQL Server'" -f $SiteCode))
+    $sqlRole = $sqlRoles | Select-Object -First 1
+    $databaseName = $null
+    if ($sqlRole) {
+        # The list reads: "SMS Database", <server>, <database name>.
+        $values = @(@($sqlRole.PropLists) | Where-Object { $_ -and $_.PropertyListName -eq 'Databases' } | ForEach-Object { $_.Values })
+        if ($values.Count -ge 3) { $databaseName = [string]$values[2] }
+    }
+    $accounts = @(@('SQL Server Service Logon Account', 'SQL Server Agent Service Logon Account') |
+            ForEach-Object { [string](Get-SctSciProperty -Item $sqlRole -Name $_ -Slot Value2) } | Where-Object { $_ } | Sort-Object -Unique)
+    $data = [pscustomobject]@{
+        Providers          = $providers
+        DatabaseServers    = $databaseServers
+        DatabaseName       = $databaseName
+        SqlServiceAccounts = $accounts
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($providers.Count) SMS Provider server(s), $($databaseServers.Count) site database server(s), $($accounts.Count) SQL Server service account(s)."
+}
+
+function Test-SctCollection {
+    <#
+    .SYNOPSIS
+    Counts collections by kind and how many carry maintenance windows.
+    .DESCRIPTION
+    Check SCT.REPL.007.
+    READS: SMS_Collection: CollectionID, CollectionType (1 = user, 2 = device), IsBuiltIn, ServiceWindowsCount,
+    MemberCount.
+    DECIDES: always Info. Investigate when no collection is returned.
+    WHY: collections that target deployments become Microsoft Entra groups, and maintenance windows have no
+    one-to-one equivalent in Intune, so each needs a decision. Built-in collections are counted apart because
+    they are not work.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctCollection -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. All five properties were returned by a query on a live 2603 site that has
+    only the ten built-in collections. Query rules are not read (the rules are a lazy property and would need
+    one read per collection).
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/use-maintenance-windows
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.007'; $name = 'Collections and maintenance windows'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/use-maintenance-windows'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT CollectionID, Name, CollectionType, IsBuiltIn, ServiceWindowsCount, MemberCount FROM SMS_Collection')
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'No collection was returned.'
+    }
+    $own = @($rows | Where-Object { -not $_.IsBuiltIn })
+    $withWindows = @($own | Where-Object { $_.ServiceWindowsCount -and [int]$_.ServiceWindowsCount -gt 0 })
+    $windowTotal = 0
+    foreach ($collection in $withWindows) { $windowTotal += [int]$collection.ServiceWindowsCount }
+    $data = [pscustomobject]@{
+        Total                  = $rows.Count
+        BuiltIn                = ($rows.Count - $own.Count)
+        DeviceCollections      = @($own | Where-Object { [int]$_.CollectionType -eq 2 }).Count
+        UserCollections        = @($own | Where-Object { [int]$_.CollectionType -eq 1 }).Count
+        EmptyCollections       = @($own | Where-Object { [int]$_.MemberCount -eq 0 }).Count
+        WithMaintenanceWindows = $withWindows.Count
+        MaintenanceWindows     = $windowTotal
+        CollectionsWithWindows = @($withWindows | ForEach-Object { [string]$_.Name } | Sort-Object)
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary ("$($own.Count) collection(s) of your own ($($data.DeviceCollections) device, $($data.UserCollections) user; $($data.EmptyCollections) empty), " +
+            "not counting $($data.BuiltIn) built in. $($withWindows.Count) carry $($data.MaintenanceWindows) maintenance window(s).")
+}
+
+function Test-SctClientSetting {
+    <#
+    .SYNOPSIS
+    Counts the custom client settings and how many are deployed.
+    .DESCRIPTION
+    Check SCT.REPL.008.
+    READS: SMS_ClientSettings: Name, Type (1 = device, 2 = user), Priority, Enabled, AssignmentCount. The default
+    client settings are not a row of this class.
+    DECIDES: always Info, with a count of 0 when there are none.
+    WHY: every custom client setting is a decision someone made for a group of devices. Each one needs an
+    owner in Intune or a decision to drop it.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctClientSetting -SiteCode CON).Data.Settings
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class and property names were read from a live 2603 site, but that site has no custom
+    client settings, so no row has been seen. What each setting contains is not read.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.008'; $name = 'Custom client settings'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT SettingsID, Name, Type, Priority, Enabled, AssignmentCount FROM SMS_ClientSettings')
+    $kinds = @{ 1 = 'Device'; 2 = 'User' }
+    $settings = @($rows | Sort-Object Priority | ForEach-Object {
+            $kind = "Type $($_.Type)"
+            if ($kinds.ContainsKey([int]$_.Type)) { $kind = $kinds[[int]$_.Type] }
+            [pscustomobject]@{ Name = [string]$_.Name; Kind = $kind; Priority = $_.Priority; Deployments = [int]$_.AssignmentCount }
+        })
+    $deployed = @($settings | Where-Object { $_.Deployments -gt 0 }).Count
+    $data = [pscustomobject]@{ Count = $settings.Count; Deployed = $deployed; Settings = $settings }
+    if ($settings.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No custom client settings. Only the default client settings apply.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($settings.Count) custom client setting(s), $deployed deployed to a collection."
+}
+
+function Test-SctConfigurationBaseline {
+    <#
+    .SYNOPSIS
+    Counts configuration baselines and how many are deployed.
+    .DESCRIPTION
+    Check SCT.REPL.004.
+    READS: SMS_ConfigurationBaselineInfo: LocalizedDisplayName, IsAssigned, IsEnabled, AssignedCount.
+    DECIDES: always Info, with a count of 0 when there are none.
+    WHY: baselines that are deployed keep checking, and some keep changing, settings on devices. Each needs an
+    Intune compliance policy, configuration profile or remediation, or a decision to drop it.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctConfigurationBaseline -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class and property names were read from a live 2603 site, but that site has no baseline,
+    so no row has been seen. Whether a deployment remediates is on the deployment, not on the baseline, and is
+    not read yet.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/compliance/deploy-use/create-configuration-baselines
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.004'; $name = 'Configuration baselines to replace'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/compliance/deploy-use/create-configuration-baselines'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT CI_ID, LocalizedDisplayName, IsAssigned, IsEnabled, AssignedCount FROM SMS_ConfigurationBaselineInfo')
+    $deployed = @($rows | Where-Object { $_.IsAssigned })
+    $data = [pscustomobject]@{
+        Count         = $rows.Count
+        Deployed      = $deployed.Count
+        DeployedNames = @($deployed | ForEach-Object { [string]$_.LocalizedDisplayName } | Sort-Object)
+    }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No configuration baseline.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($rows.Count) configuration baseline(s), $($deployed.Count) deployed."
+}
+
+function Test-SctOsDeploymentContent {
+    <#
+    .SYNOPSIS
+    Counts boot images, operating system images and driver packages.
+    .DESCRIPTION
+    Check SCT.REPL.011.
+    READS: SMS_BootImagePackage, SMS_ImagePackage, SMS_OperatingSystemInstallPackage and SMS_DriverPackage
+    (whole objects: naming properties fails on SMS_BootImagePackage).
+    DECIDES: always Info with the four counts. The two boot images Configuration Manager creates at setup
+    are shown apart.
+    WHY: none of these carry over. They go away with operating system deployment and are listed so the size of
+    what is being retired is on record.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctOsDeploymentContent -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. Boot images were read on a live 2603 site (two, both created at setup);
+    that site has no operating system image, upgrade package or driver package, so those three reads returned
+    no row there. A setup boot image is recognised by DefaultImage being true.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.011'; $name = 'Boot images, operating system images and driver packages'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images'
+    $read = {
+        param($class)
+        Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query "SELECT * FROM $class"
+    }
+    # @( ) on each call: a script block hands back one row as a bare object, which has no Count under strict mode.
+    $boot = @(& $read 'SMS_BootImagePackage')
+    $defaultBoot = @($boot | Where-Object { $_.DefaultImage })
+    $images = @(& $read 'SMS_ImagePackage')
+    $upgrades = @(& $read 'SMS_OperatingSystemInstallPackage')
+    $drivers = @(& $read 'SMS_DriverPackage')
+    $data = [pscustomobject]@{
+        BootImages               = $boot.Count
+        BootImagesMadeBySetup    = $defaultBoot.Count
+        OperatingSystemImages    = $images.Count
+        OperatingSystemUpgrades  = $upgrades.Count
+        DriverPackages           = $drivers.Count
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary ("$($boot.Count) boot image(s) ($($defaultBoot.Count) made by setup), $($images.Count) operating system image(s), " +
+            "$($upgrades.Count) operating system upgrade package(s), $($drivers.Count) driver package(s).")
+}
+
+function Test-SctEntraConnection {
+    <#
+    .SYNOPSIS
+    Counts the Microsoft Entra tenants, app registrations and cloud services connected to the site.
+    .DESCRIPTION
+    Check SCT.CLOUD.003.
+    READS: SMS_AAD_Tenant_Ex (ID), SMS_AAD_Application_Ex (ID, IsClientApp, SecretKeyExpiry) and
+    SMS_Azure_CloudService (ID, ServiceType). No tenant Id, application Id or secret is read.
+    DECIDES: always Info with the three counts and the number of app registrations whose secret has expired.
+    WHY: app registrations and their secrets stay behind in the tenant after the site is gone, and tenant
+    connections have to be removed in order. An expired secret also means a cloud feature has already stopped.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER AsOf
+    Date to judge secret expiry against. Default: today. Exists so tests give the same answer on any day.
+    .EXAMPLE
+    (Test-SctEntraConnection -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class and property names were read from a live 2603 site with no tenant connected, so no
+    row has been seen; it needs a site with a tenant. What the ServiceType numbers stand for is not known.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/azure-services-wizard
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [datetime] $AsOf = (Get-Date)
+    )
+    $id = 'SCT.CLOUD.003'; $name = 'Microsoft Entra tenants and app registrations connected to the site'; $area = 'Cloud attach'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/azure-services-wizard'
+    $tenants = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT ID FROM SMS_AAD_Tenant_Ex')
+    $apps = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex')
+    $services = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT ID, ServiceType FROM SMS_Azure_CloudService')
+    $expired = @($apps | Where-Object { $_.SecretKeyExpiry -and ([datetime]$_.SecretKeyExpiry) -lt $AsOf }).Count
+    $data = [pscustomobject]@{
+        Tenants          = $tenants.Count
+        AppRegistrations = $apps.Count
+        ExpiredSecrets   = $expired
+        CloudServices    = $services.Count
+        ServiceTypes     = @($services | ForEach-Object { $_.ServiceType } | Sort-Object -Unique)
+    }
+    if ($tenants.Count -eq 0 -and $apps.Count -eq 0 -and $services.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No Microsoft Entra tenant, app registration or cloud service is connected to the site.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($tenants.Count) tenant(s), $($apps.Count) app registration(s) ($expired with an expired secret), $($services.Count) cloud service(s) configured. Remove the app registrations from the tenant when the site is retired."
 }
 
 function Test-SctAccess {
@@ -2976,5 +3548,7 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctAccess, Test-SctSiteServerDisk, Test-SctSiteServerAdministrator,
     Test-SctClientCommunication, Test-SctUpdateBasedClientInstall, Test-SctDiscoveryAccount, Test-SctUpdatePointConnection,
     Test-SctCloudClientSetting, Test-SctMaintenanceTask,
+    Test-SctActiveDirectoryPublishing, Test-SctClientVersion, Test-SctHierarchy, Test-SctSiteSystemRole, Test-SctProviderAndDatabase,
+    Test-SctCollection, Test-SctClientSetting, Test-SctConfigurationBaseline, Test-SctOsDeploymentContent, Test-SctEntraConnection,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport

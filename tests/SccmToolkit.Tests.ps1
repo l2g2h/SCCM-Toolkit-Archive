@@ -1529,3 +1529,84 @@ Describe 'Export-SctCombinedReport' {
         }
     }
 }
+
+Describe 'Get-SctCheck console paths and Export-SctVerificationSheet (draft)' {
+    It 'has a console path for every check' {
+        @(Get-SctCheck | Where-Object { -not $_.Console -or $_.Console -eq '(no path recorded)' }).Count | Should -Be 0
+    }
+    It 'writes a worksheet with unverified checks first and an empty Matches column' {
+        $rows = @(
+            [pscustomobject]@{ Id = 'SCT.OPS.001'; Name = 'Site components are healthy'; Area = 'Site operations'; Status = 'Pass'; Summary = 'All fine'; Verified = $true; VerifiedOn = '2603' }
+            [pscustomobject]@{ Id = 'SCT.SITE.002'; Name = 'Site backup task is enabled'; Area = 'Site'; Status = 'Warning'; Summary = 'Off | really'; Verified = $false; VerifiedOn = $null }
+        )
+        $file = $rows | Export-SctVerificationSheet -Path (Join-Path $TestDrive 'verify.md')
+        $text = Get-Content -LiteralPath $file.FullName
+        ($text -join "`n") | Should -Match '2 checks, 1 not yet verified'
+        $table = @($text | Where-Object { $_ -like '| SCT.*' })
+        $table[0] | Should -Match '^\| SCT\.SITE\.002 '
+        $table[0] | Should -Match 'Off / really'
+        $table[0] | Should -Match 'Site Maintenance'
+        $table[1] | Should -Match 'Yes \(2603\) \|  \|$'
+    }
+}
+
+Describe 'Export-SctApplicationInventory (draft)' {
+    BeforeAll {
+        $global:SctTestAppXml = @'
+<AppMgmtDigest xmlns="http://schemas.microsoft.com/SystemCenterConfigurationManager/2009/AppMgmtDigest">
+  <Application><Title>Contoso Reader</Title></Application>
+  <DeploymentType>
+    <Title>Contoso Reader - MSI</Title>
+    <Technology>MSI</Technology>
+    <Installer Technology="MSI">
+      <Contents><Content><Location>\\cm01.contoso.com\source\reader\</Location></Content></Contents>
+      <DetectAction><Provider>MSI</Provider><Args><Arg Name="ProductCode" Type="String">{11111111-2222-3333-4444-555555555555}</Arg></Args></DetectAction>
+      <InstallAction><Provider>MSI</Provider><Args>
+        <Arg Name="InstallCommandLine" Type="String">msiexec /i "reader.msi" /q</Arg>
+        <Arg Name="ExecutionContext" Type="String">System</Arg></Args></InstallAction>
+      <UninstallAction><Provider>MSI</Provider><Args><Arg Name="UninstallCommandLine" Type="String">msiexec /x {11111111-2222-3333-4444-555555555555} /q</Arg></Args></UninstallAction>
+    </Installer>
+  </DeploymentType>
+  <DeploymentType>
+    <Title>Contoso Reader - script</Title>
+    <Technology>Script</Technology>
+    <Installer Technology="Script">
+      <DetectAction><Provider>Local</Provider></DetectAction>
+      <InstallAction><Args><Arg Name="InstallCommandLine" Type="String">setup.exe /S</Arg></Args></InstallAction>
+    </Installer>
+  </DeploymentType>
+</AppMgmtDigest>
+'@
+    }
+    AfterAll { Remove-Variable -Name SctTestAppXml -Scope Global -ErrorAction SilentlyContinue }
+    It 'writes one row per deployment type with commands, content and detection' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ LocalizedDisplayName = 'Contoso Reader'; SoftwareVersion = '1.0'; Manufacturer = 'Contoso'; IsDeployed = $true; IsExpired = $false; IsSuperseded = $false } }
+        Mock -ModuleName SccmToolkit Get-SctApplicationXml { $global:SctTestAppXml }
+        $rows = @(Export-SctApplicationInventory -SiteCode CON -Path (Join-Path $TestDrive 'inv') -PassThru 6>$null)
+        $rows.Count | Should -Be 2
+        $rows[0].Application | Should -Be 'Contoso Reader'
+        $rows[0].Technology | Should -Be 'MSI'
+        $rows[0].InstallCommand | Should -Be 'msiexec /i "reader.msi" /q'
+        $rows[0].UninstallCommand | Should -Match '^msiexec /x'
+        $rows[0].ContentSource | Should -Be '\\cm01.contoso.com\source\reader\'
+        $rows[0].Detection | Should -Match '^MSI product code'
+        $rows[0].RunsAs | Should -Be 'System'
+        $rows[1].Detection | Should -Be 'Rules (file, registry or installer)'
+        $rows[1].UninstallCommand | Should -Be ''
+        @(Import-Csv (Join-Path $TestDrive 'inv\applications.csv')).Count | Should -Be 2
+        (Get-Content (Join-Path $TestDrive 'inv\applications.json') -Raw | ConvertFrom-Json).Applications.Count | Should -Be 2
+    }
+    It 'keeps a row, with the reason, when a definition cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ LocalizedDisplayName = 'Broken app'; SoftwareVersion = ''; Manufacturer = ''; IsDeployed = $false; IsExpired = $false; IsSuperseded = $false } }
+        Mock -ModuleName SccmToolkit Get-SctApplicationXml { throw 'Generic failure' }
+        $rows = @(Export-SctApplicationInventory -SiteCode CON -Path (Join-Path $TestDrive 'inv2') -PassThru 6>$null)
+        $rows.Count | Should -Be 1
+        $rows[0].Note | Should -Match 'Definition not read: Generic failure'
+    }
+    It 'writes a header-only file for a site with no application' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $files = @(Export-SctApplicationInventory -SiteCode CON -Path (Join-Path $TestDrive 'inv3') 6>$null)
+        $files.Count | Should -Be 2
+        (Get-Content (Join-Path $TestDrive 'inv3\applications.csv') -Raw) | Should -Match '^Application,Version'
+    }
+}

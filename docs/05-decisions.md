@@ -92,6 +92,22 @@ Nothing below is built past the point where it would need the answer.
 | First change script and its delivery forms | Not started; forms decided on 2026-12-05 (an Intune detect-and-remediate pair, a script with `-WhatIf`, others after research) | Client removal is delivered as an Intune detect-and-fix pair, as a scheduled task put in place by Group Policy, by Configuration Manager itself while it still exists, or by hand |
 | A missing permission is Investigate in the pack and Skipped on-premises | Left different | Both words are in use across tools for this case |
 
+## Choices made in the two drafts of 0.13.0 (for the maintainer to confirm or change)
+
+Both commands were built as drafts while the maintainer was away. None of these choices is settled.
+
+| Draft | Choice made | The other ways it could go |
+|---|---|---|
+| `Export-SctVerificationSheet` | Output is one Markdown file | HTML like the reports; a CSV to fill in Excel; a fifth file written by every run |
+| | Unverified checks first, then by area | Same order as the report (findings that need attention first) |
+| | Console paths live in a table in the module (`$script:SctConsoleTable`) | In each check's help; in a separate data file |
+| | A separate command, not part of `Invoke-SccmAssessment.ps1` | Written automatically with every run |
+| `Export-SctApplicationInventory` | One row per deployment type | One row per application with the deployment types nested |
+| | CSV and JSON, fixed file names, into the Output folder | One format only; a time-stamped folder like the assessment |
+| | A command in the module | A separate script beside the run scripts; part of a future migration module |
+| | Current revisions only; retired and superseded applications included and flagged | Deployed applications only |
+| | Requirements, dependencies, supersedence chains and icons are not read | Read them too (more reads per application) |
+
 ## Conventions still open to question
 
 | Convention | Value | Where |

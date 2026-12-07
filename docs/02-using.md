@@ -121,6 +121,30 @@ Each half keeps its own status words (the site: Pass, Warning, Fail, Info, Inves
 
 The page holds server names, the site code and device counts of a tenant. Keep it out of public places and out of GitHub.
 
+## Draft: a worksheet for comparing a run with the console
+
+Draft, added in 0.13.0 for the maintainer to try; its shape may change.
+
+```powershell
+Import-SctResult .\Output\<run folder>\results.json | Export-SctVerificationSheet -Path .\Output\verify.md
+```
+
+One Markdown file with a row per check: what the toolkit found, where to look in the console, whether the check is already verified, and an empty "Matches?" column. Checks that are not yet verified come first. Use it on the first run at any site. A "No" is a fault in the toolkit worth reporting; a "Yes" lets a maintainer mark the check verified.
+
+The same console paths are in `Get-SctCheck` (column `Console`) and in the table under "Checking the answers against the console" below.
+
+## Draft: export the applications for repackaging
+
+Draft, added in 0.13.0; **not yet run against a site that has applications**.
+
+```powershell
+Export-SctApplicationInventory -Path .\Output
+```
+
+Read-only. Writes `applications.csv` and `applications.json` with one row per deployment type: application, version, publisher, deployed / retired / superseded, technology, install and uninstall command lines, content source folder, detection method, install context. An application whose definition cannot be read still gets a row with the reason in `Note`. This is the worklist for building Intune Win32 apps; it packages and uploads nothing.
+
+It reads each application's definition separately, so allow about a second per ten applications. Command lines sometimes carry licence keys or passwords: keep the files out of public places and out of GitHub.
+
 ## Run it as Pester tests (optional)
 
 ```powershell

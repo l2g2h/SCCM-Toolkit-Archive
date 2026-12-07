@@ -2,6 +2,13 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## 0.13.0 (2026-12-07) - two drafts
+
+Both are drafts for the maintainer to try; the choices made in them are listed in `docs/05-decisions.md` and may change.
+
+- Draft `Export-SctVerificationSheet`: a Markdown worksheet for comparing a run with the console (finding, where to look, verified or not, a "Matches?" column). `Get-SctCheck` has a new column `Console` with the same paths, and every check has one.
+- Draft `Export-SctApplicationInventory`: a read-only export of every application and deployment type (install and uninstall command lines, content source, detection method, install context) to CSV and JSON, as the worklist for repackaging into Intune. Not yet run against a site that has applications; the XML element names are from general knowledge of the format.
+
 ## 0.12.1 (2026-12-07)
 
 From the second run on the live lab site (0.12.0, 52 checks, 7 seconds, none failed to read).

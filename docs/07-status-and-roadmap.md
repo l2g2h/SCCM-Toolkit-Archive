@@ -9,6 +9,10 @@ Last updated 2026-12-04, module version 0.10.0. Keep this page honest: it is the
 - The saved-run, comparison and HTML report commands work on made-up data.
 - The run script `Invoke-SccmAssessment.ps1` runs end to end on made-up data and writes its four files. Its `-Credential` path (a remote CIM session) has not been exercised.
 
+## First live run: 2026-12-07
+
+Run on the site server of Microsoft's lab kit (site version 2603, Windows PowerShell 5.1) as a Full Administrator. 32 of 33 checks ran; three were wrong and are corrected in 0.11.1 (see CHANGELOG). The raw data read beside the run showed that these names exist and return data on a real site: the role names `SMS Software Update Point`, `SMS Distribution Point`, `SMS Management Point`, `SMS Provider`; `SMS_Client_ComanagementState` with `ComgmtPolicyPresent`, `MDMEnrolled`, `HybridAADJoined`, `AADJoined`; the client push list `Reserved2`; the network access account list; discovery `SETTINGS`; `IsPXE`; `SMS_ADForest.ForestFQDN`; the tally interval; the operating system text "Server" and "Workstation"; `SMS_Admin.RoleNames` (returned by a query); `SMS_Collection.RefreshType` (returned by a query); the backup task name (in both `TaskName` and `ItemName`); `Win32_GroupUser` members. No check is marked Verified yet: that needs each result compared with the console. The lab has no tenant, so co-management policy names, workload values and the cloud management gateway role name remain unproven, and so does the meaning of `ENABLEKERBEROSCHECK` (the lab has the value 2).
+
 ## What is not proven
 
 **Nothing has been run against a live Configuration Manager site.** Specifically unconfirmed:

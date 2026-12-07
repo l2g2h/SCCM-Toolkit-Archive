@@ -512,7 +512,7 @@ function Test-SctInactiveClient {
     Reports the share of clients in All Systems that the site counts as inactive.
     .DESCRIPTION
     Check SCT.CLIENT.002.
-    READS: SMS_CH_SummaryCurrent for one collection (ClientsTotal, ClientsInactive).
+    READS: SMS_CH_SummaryCurrent for one collection (ClientsActive, ClientsInactive, ClientsTotal). The share is inactive / (active + inactive). ClientsTotal is NOT used as the total: on a live site it is the number of members of the collection, including devices that have no client.
     DECIDES: Warning when the inactive share is above -MaxInactivePercent. Pass otherwise. Info when the site has
     no clients. Investigate when no summary row exists.
     WHY: inactive clients are devices nobody is managing; in a migration they are the ones that get left behind.
@@ -549,17 +549,24 @@ function Test-SctInactiveClient {
         return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary "No client summary was returned for collection $CollectionId."
     }
-    $total = [int]$row.ClientsTotal; $inactive = [int]$row.ClientsInactive
+    # Clients = active + inactive. ClientsTotal is the collection's member count and includes devices with no
+    # client at all (first live run: ClientsTotal 10, of which 2 were clients). It is kept in Data as Members.
+    $active = [int]$row.ClientsActive; $inactive = [int]$row.ClientsInactive
+    $total = $active + $inactive
+    $members = [int]$row.ClientsTotal
     # No clients: report it as a fact and avoid dividing by zero.
     if ($total -eq 0) {
         return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source `
-            -Data ([pscustomobject]@{ Total = 0; Inactive = 0; InactivePercent = 0 }) -Summary 'The site reports no clients.'
+            -Data ([pscustomobject]@{ Total = 0; Inactive = 0; InactivePercent = 0; Members = $members }) -Summary "The site reports no clients ($members devices in the collection)."
     }
     $percent = [math]::Round(100 * $inactive / $total, 1)
-    $data = [pscustomobject]@{ Total = $total; Inactive = $inactive; InactivePercent = $percent }
+    $data = [pscustomobject]@{ Total = $total; Inactive = $inactive; InactivePercent = $percent; Members = $members }
     if ($percent -gt $MaxInactivePercent) { $status = 'Warning' } else { $status = 'Pass' }
+    $without = $members - $total
+    $extra = ''
+    if ($without -gt 0) { $extra = " $without more devices in the collection have no client." }
     New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
-        -Summary "$inactive of $total clients are inactive ($percent%). Limit: $MaxInactivePercent%."
+        -Summary ("$inactive of $total clients are inactive ($percent%). Limit: $MaxInactivePercent%." + $extra)
 }
 
 function Test-SctClientOperatingSystem {
@@ -1305,7 +1312,7 @@ function Test-SctBootImageCommandSupport {
     Reports boot images that have command support (the F8 command prompt) enabled.
     .DESCRIPTION
     Check SCT.SEC.002.
-    READS: SMS_BootImagePackage (EnableLabShell).
+    READS: SMS_BootImagePackage (EnableLabShell). The whole object is read: this class refuses a query that names properties.
     DECIDES: Warning when any boot image has it on. Pass otherwise.
     WHY: command support gives anyone at the keyboard a system command prompt during deployment. Useful in a
     lab, a risk in production.
@@ -1331,7 +1338,9 @@ function Test-SctBootImageCommandSupport {
     $id = 'SCT.SEC.002'; $name = 'Boot images have command support off'; $area = 'Security'
     $source = 'https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images'
     $images = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
-            -Query 'SELECT PackageID, EnableLabShell FROM SMS_BootImagePackage')
+            -Query 'SELECT * FROM SMS_BootImagePackage')
+    # SELECT * on purpose. Naming the properties (SELECT PackageID, EnableLabShell ...) makes the SMS Provider
+    # answer "Generic failure" for this class; found on the first live run, version 2603.
     $enabled = @($images | Where-Object { $_.EnableLabShell }).Count
     $data = [pscustomobject]@{ BootImages = $images.Count; CommandSupportEnabled = $enabled }
     if ($enabled -gt 0) {
@@ -1862,7 +1871,7 @@ function Test-SctPackage {
     Counts classic software distribution packages.
     .DESCRIPTION
     Check SCT.REPL.010.
-    READS: SMS_Package where PackageType = 0 (regular software distribution packages; other types are drivers, images and so on).
+    READS: SMS_Package where PackageType = 0 (regular software distribution packages; other types are drivers, images and so on). Packages that Configuration Manager created for itself (client package, client piloting package, User State Migration Tool) are counted apart and not reported as work.
     DECIDES: always Info, with the count.
     WHY: classic packages and programs have no Intune equivalent. Each one still in use has to become a Win32 app or a script. This count sits beside the application count as the size of the repackaging job.
     .PARAMETER SiteCode
@@ -1889,10 +1898,18 @@ function Test-SctPackage {
     $id = 'SCT.REPL.010'; $name = 'Packages to replace'; $area = 'Content to replace'
     $source = 'https://learn.microsoft.com/intune/app-management/deployment/win32'
     $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
-            -Query 'SELECT PackageID FROM SMS_Package WHERE PackageType = 0')
-    $data = [pscustomobject]@{ Packages = $rows.Count }
-    $summary = "$($rows.Count) classic packages."
-    if ($rows.Count -gt 0) { $summary = $summary + ' Packages have no Intune equivalent; each one in use becomes a Win32 app or a script.' }
+            -Query 'SELECT PackageID, Name, IsPredefinedPackage FROM SMS_Package WHERE PackageType = 0')
+    # Every site has packages Configuration Manager made for itself. They are not the organization's software
+    # and are not counted. One is flagged by the product (IsPredefinedPackage); two others are not flagged and
+    # are recognised by their fixed names (first live run, version 2603).
+    $builtInNames = @('User State Migration Tool for Windows', 'Configuration Manager Client Piloting Package', 'Configuration Manager Client Package')
+    $builtIn = @($rows | Where-Object { $_.IsPredefinedPackage -or ($builtInNames -contains [string]$_.Name) }).Count
+    $own = $rows.Count - $builtIn
+    $data = [pscustomobject]@{ Packages = $own; BuiltIn = $builtIn }
+    $summary = "$own classic packages"
+    if ($builtIn -gt 0) { $summary = $summary + " (not counting $builtIn that Configuration Manager created for itself)" }
+    $summary = $summary + '.'
+    if ($own -gt 0) { $summary = $summary + ' Packages have no Intune equivalent; each one in use becomes a Win32 app or a script.' }
     New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
@@ -2225,8 +2242,16 @@ function Invoke-SctAssessment {
             & $check.Command @common
         }
         catch {
-            New-SctResult -Id $check.Id -Name $check.Command -Area 'Run' -Status Investigate -SiteCode $SiteCode `
-                -Summary ("The check could not run: {0}" -f $_.Exception.Message)
+            # Show the check's real name and area, not the function name. They are written inside the check
+            # function as "$name = '...'; $area = '...'", so read them from its text instead of keeping a
+            # second copy that could drift.
+            $failure = $_
+            $shownName = $check.Command; $shownArea = 'Run'
+            $definition = [string](Get-Command -Name $check.Command -ErrorAction SilentlyContinue).Definition
+            if ($definition -match "\`$name = '((?:[^']|'')+)'") { $shownName = $Matches[1] -replace "''", "'" }
+            if ($definition -match "\`$area = '([^']+)'") { $shownArea = $Matches[1] }
+            New-SctResult -Id $check.Id -Name $shownName -Area $shownArea -Status Investigate -SiteCode $SiteCode `
+                -Summary ("The check could not run: {0}" -f $failure.Exception.Message)
         }
     }
 }

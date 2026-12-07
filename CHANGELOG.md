@@ -2,6 +2,15 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.11.1 (2026-12-07)
+
+Fixes from the **first run against a live site** (Microsoft's lab kit, Configuration Manager 2603, Windows PowerShell 5.1; 32 of 33 checks ran, in 5 seconds).
+
+- SCT.SEC.002 boot image command support: the SMS Provider answers "Generic failure" when the query names properties of `SMS_BootImagePackage`; the check now reads the whole object.
+- SCT.CLIENT.002 inactive clients: `ClientsTotal` turned out to be the number of members of the collection, including devices with no client. Clients are now active plus inactive; the member count is kept in `Data.Members`.
+- SCT.REPL.010 packages: the packages Configuration Manager creates for itself (client package, client piloting package, User State Migration Tool) are no longer counted as work; they are shown apart as `Data.BuiltIn`.
+- A check that breaks during a run is reported under its real name and area instead of its function name.
+
 ## 0.11.0 (2026-12-05)
 
 - **The status `Error` is renamed `Investigate`**, as decided by the maintainer. It means the check could not read what it needs or something went wrong in it. `Skipped` stays for "the account lacks access". Runs saved by older versions still load; their rows say `Error`.

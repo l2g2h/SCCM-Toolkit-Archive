@@ -103,6 +103,21 @@ Describe 'Test-SctInactiveClient' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 0; ClientsActive = 0; ClientsInactive = 0 } }
         (Test-SctInactiveClient -SiteCode CON).Status | Should -Be 'Info'
     }
+    It 'counts clients as active plus inactive, not as the members of the collection' {
+        # The shape seen on the first live run: 10 devices in All Systems, 2 of them clients.
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 10; ClientsActive = 2; ClientsInactive = 0 } }
+        $r = Test-SctInactiveClient -SiteCode CON
+        $r.Data.Total | Should -Be 2
+        $r.Data.Members | Should -Be 10
+        $r.Summary | Should -Match '0 of 2 clients'
+        $r.Summary | Should -Match '8 more devices in the collection have no client'
+    }
+    It 'does not let devices without a client hide inactive clients' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 100; ClientsActive = 6; ClientsInactive = 4 } }
+        $r = Test-SctInactiveClient -SiteCode CON
+        $r.Data.InactivePercent | Should -Be 40
+        $r.Status | Should -Be 'Warning'
+    }
 }
 
 Describe 'ConvertFrom-SctCoMgmtWorkloadFlag' {
@@ -716,10 +731,27 @@ Describe 'Test-SctAutoDeploymentRule' {
 
 Describe 'Test-SctPackage' {
     It 'counts classic packages' {
-        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ PackageID = 'CON00020' }; [pscustomobject]@{ PackageID = 'CON00021' } }
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PackageID = 'CON00020'; Name = 'Contoso VPN'; IsPredefinedPackage = $false }
+            [pscustomobject]@{ PackageID = 'CON00021'; Name = 'Contoso Fonts'; IsPredefinedPackage = $false }
+        }
         $r = Test-SctPackage -SiteCode CON
         $r.Status | Should -Be 'Info'
         $r.Data.Packages | Should -Be 2
+        $r.Data.BuiltIn | Should -Be 0
+    }
+    It 'does not count the packages Configuration Manager created for itself' {
+        # The three packages a fresh site has (first live run).
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PackageID = 'CON00001'; Name = 'User State Migration Tool for Windows'; IsPredefinedPackage = $false }
+            [pscustomobject]@{ PackageID = 'CON00004'; Name = 'Configuration Manager Client Package'; IsPredefinedPackage = $true }
+            [pscustomobject]@{ PackageID = 'CON00007'; Name = 'Configuration Manager Client Piloting Package'; IsPredefinedPackage = $false }
+            [pscustomobject]@{ PackageID = 'CON00020'; Name = 'Contoso VPN'; IsPredefinedPackage = $false }
+        }
+        $r = Test-SctPackage -SiteCode CON
+        $r.Data.Packages | Should -Be 1
+        $r.Data.BuiltIn | Should -Be 3
+        $r.Summary | Should -Match 'not counting 3'
     }
     It 'reports zero without the replacement sentence' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -858,5 +890,18 @@ Describe 'Test-SctSiteServerAdministrator' {
     It 'returns Investigate when the group is not returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'A check that breaks during a run' {
+    It 'is reported under its real name and area, not its function name' {
+        # Only the boot image read fails, as on the first live run.
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SMS_BootImagePackage') { throw 'Generic failure' } }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $row = @(Invoke-SctAssessment -SiteCode CON 3>$null) | Where-Object { $_.Id -eq 'SCT.SEC.002' }
+        $row.Status | Should -Be 'Investigate'
+        $row.Name | Should -Be 'Boot images have command support off'
+        $row.Area | Should -Be 'Security'
+        $row.Summary | Should -Match 'Generic failure'
     }
 }

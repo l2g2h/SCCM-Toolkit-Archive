@@ -972,7 +972,9 @@ function Test-SctDiscoveryMethod {
     property SETTINGS (Value1 = ACTIVE means enabled); for Network Discovery, property "Discovery Enabled"
     (Value1 = TRUE means enabled). Heartbeat Discovery is read from SMS_SCI_ClientConfig, item
     "Client Properties", property "Enable Heartbeat DDR" (Value = 1 means enabled).
-    DECIDES: always Info, listing the enabled methods. Investigate when no discovery component is found.
+    DECIDES: Warning when Heartbeat Discovery is found and off (clients then drop to inactive and their records
+    age out). Otherwise Info, listing the enabled methods. Investigate when no discovery component is found.
+    (Maintainer's decision, 2026-12-07.)
     WHY: discovery keeps creating device records from Active Directory. It has to be off before decommission and
     it shows how much the site still depends on AD DS.
     .PARAMETER SiteCode
@@ -1041,7 +1043,13 @@ function Test-SctDiscoveryMethod {
     else {
         $summary = "Enabled: $($enabledNames -join ', '). Discovery must be turned off before the site is decommissioned."
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    $status = 'Info'
+    $heartbeatRow = $data | Where-Object { $_.Method -eq 'Heartbeat Discovery' } | Select-Object -First 1
+    if ($heartbeatRow -and -not $heartbeatRow.Enabled) {
+        $status = 'Warning'
+        $summary += ' Heartbeat Discovery is off: clients cannot report that they are alive, so they turn inactive and their records age out.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Get-SctPolicyXml {
@@ -2131,7 +2139,8 @@ function Test-SctClientCommunication {
     The flags are read as: 1024 = Enhanced HTTP (the site makes its own certificates for HTTP site systems);
     64 or 128 = HTTP connections are allowed; 32 = clients check the certificate revocation list;
     256 = clients use a PKI certificate when they have one. No HTTP flag and no 1024 = HTTPS only.
-    DECIDES: always Info. Investigate when the component or the property is missing.
+    DECIDES: Fail when HTTP is allowed and Enhanced HTTP is off (plain HTTP). Pass for HTTPS only or Enhanced
+    HTTP. Investigate when the component or the property is missing. (Maintainer's decision, 2026-12-07.)
     WHY: Microsoft has deprecated plain HTTP client communication. A site on HTTP without Enhanced HTTP should be
     moved before any other project work, and cloud management gateway and co-management features depend on
     HTTPS or Enhanced HTTP.
@@ -2150,7 +2159,7 @@ function Test-SctClientCommunication {
     check on, PKI client certificate off) and matched. The meaning of each flag is not documented by Microsoft
     and is worked out from the values that sites show, so other values (HTTPS only, plain HTTP on older
     versions) are still unproven. The 2603 console no longer offers plain HTTP at all.
-    The verdict (when is this a Warning or a Fail) is an open decision for the maintainer.
+    The Fail state (plain HTTP) has not been seen on a live site; the 2603 console no longer offers it.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http
     #>
@@ -2198,10 +2207,12 @@ function Test-SctClientCommunication {
         Roles        = $roleData
     }
     $summary = "Site setting: $mode. $httpsRoles of $($roleData.Count) management and distribution point(s) run on HTTPS."
+    $status = 'Pass'
     if (-not $enhancedHttp -and $httpAllowed) {
-        $summary += ' Plain HTTP client communication is deprecated by Microsoft.'
+        $status = 'Fail'
+        $summary += ' Plain HTTP client communication is deprecated by Microsoft; turn on Enhanced HTTP or move to HTTPS.'
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Test-SctUpdateBasedClientInstall {
@@ -2212,7 +2223,8 @@ function Test-SctUpdateBasedClientInstall {
     Check SCT.CLIENT.004.
     READS: SMS_SCI_Component, component SMS_WSUS_CONFIGURATION_MANAGER, property SMSClientDeployment
     (Value1 = Disabled when off).
-    DECIDES: always Info. Investigate when the component or the property is missing.
+    DECIDES: Warning when it is on. Pass when it is off. Investigate when the component or the property is
+    missing. (Maintainer's decision, 2026-12-07.)
     WHY: with this on, every domain computer that scans against the software update point installs or
     reinstalls the client by itself. It has to be off before clients are removed, or removed clients come back.
     .PARAMETER SiteCode
@@ -2227,7 +2239,7 @@ function Test-SctUpdateBasedClientInstall {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     VERIFIED on 2603 for the off state: the value Disabled was compared with the console (box unticked) and
-    matched. The value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+    matched. The value it has when on was not seen, so anything other than Disabled is reported as on.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
     #>
@@ -2237,7 +2249,7 @@ function Test-SctUpdateBasedClientInstall {
         [string] $SiteServer = 'localhost',
         $CimSession
     )
-    $id = 'SCT.CLIENT.004'; $name = 'Software update-based client installation'; $area = 'Client deployment'
+    $id = 'SCT.CLIENT.004'; $name = 'Software update-based client installation is off'; $area = 'Client deployment'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP'
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_WSUS_CONFIGURATION_MANAGER'" -f $SiteCode))
@@ -2249,12 +2261,12 @@ function Test-SctUpdateBasedClientInstall {
     $enabled = ([string]$raw -ne 'Disabled')
     $data = [pscustomobject]@{ Enabled = $enabled; Setting = [string]$raw }
     if ($enabled) {
-        $summary = 'Software update-based client installation is on. Turn it off before clients are removed, or they are reinstalled.'
+        $status = 'Warning'; $summary = 'Software update-based client installation is on. Turn it off before clients are removed, or they are reinstalled.'
     }
     else {
-        $summary = 'Software update-based client installation is off.'
+        $status = 'Pass'; $summary = 'Software update-based client installation is off.'
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Test-SctDiscoveryAccount {
@@ -2265,8 +2277,9 @@ function Test-SctDiscoveryAccount {
     Check SCT.ACCT.002.
     READS: SMS_SCI_Component rows whose name contains DISCOVERY; their property lists whose name starts with
     "AD Accounts:" (one list per search location; the values are the accounts).
-    DECIDES: always Info, listing the accounts. An empty list means discovery runs as the site server's
-    computer account.
+    DECIDES: Warning when any named account is used, listing the accounts. Pass when there is none (discovery
+    then runs as the site server's computer account). (Maintainer's decision, 2026-12-07; the same treatment
+    as the network access account.)
     WHY: each of these is an Active Directory account the site depends on. They are part of what has to be
     found and retired when the site is decommissioned, and they are often over-privileged.
     .PARAMETER SiteCode
@@ -2281,8 +2294,7 @@ function Test-SctDiscoveryAccount {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     NOT VERIFIED against the console. The list name was seen on a live 2603 site. The result holds account
-    names: keep saved results out of public places. The verdict (Warning when accounts exist, as for the
-    network access account?) is an open decision for the maintainer.
+    names: keep saved results out of public places.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts
     #>
@@ -2308,12 +2320,12 @@ function Test-SctDiscoveryAccount {
     $accounts = @($rows | ForEach-Object { $_.Account } | Sort-Object -Unique)
     $data = [pscustomobject]@{ Count = $accounts.Count; Accounts = $accounts; ByComponent = $rows }
     if ($accounts.Count -eq 0) {
-        $summary = 'No discovery method runs as a named account (discovery, where on, uses the site server computer account).'
+        $status = 'Pass'; $summary = 'No discovery method runs as a named account (discovery, where on, uses the site server computer account).'
     }
     else {
-        $summary = "$($accounts.Count) account(s) are used by Active Directory discovery. Retire them at decommission."
+        $status = 'Warning'; $summary = "$($accounts.Count) account(s) are used by Active Directory discovery. Keep their rights minimal and retire them at decommission."
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Test-SctUpdatePointConnection {
@@ -2325,7 +2337,8 @@ function Test-SctUpdatePointConnection {
     READS: SMS_SCI_SysResUse rows with RoleName "SMS Software Update Point"; properties SSLWSUS (1 = WSUS
     requires SSL), WSUSIISPort, WSUSIISSSLPort, UseProxy, and DBServerName (Value2; a name that ends in
     MICROSOFT##WID means the Windows Internal Database).
-    DECIDES: always Info, one entry per software update point. Info with a count of 0 when there is none.
+    DECIDES: Warning when any software update point does not use SSL to WSUS. Pass when all do. Info with a
+    count of 0 when there is none. (Maintainer's decision, 2026-12-07.)
     WHY: WSUS without SSL lets a device on the network tamper with update metadata; it is a known attack path
     against Configuration Manager. The database type matters for WSUS maintenance while the site still runs.
     .PARAMETER SiteCode
@@ -2340,7 +2353,7 @@ function Test-SctUpdatePointConnection {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     NOT VERIFIED against the console. Property names and values were seen on a live 2603 site with SSL off.
-    The verdict (Warning when SSL is off?) is an open decision for the maintainer.
+    The database type is reported as a fact and is not judged.
     .LINK
     https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl
     #>
@@ -2378,8 +2391,10 @@ function Test-SctUpdatePointConnection {
         return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
             -Summary 'The site has no software update point.'
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
-        -Summary "$sslCount of $($points.Count) software update point(s) use SSL to WSUS. $widCount use the Windows Internal Database."
+    $status = 'Pass'; $advice = ''
+    if ($sslCount -lt $points.Count) { $status = 'Warning'; $advice = ' WSUS without SSL lets a device on the network tamper with update metadata.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$sslCount of $($points.Count) software update point(s) use SSL to WSUS. $widCount use the Windows Internal Database.$advice"
 }
 
 function Test-SctCloudClientSetting {
@@ -3242,7 +3257,10 @@ function Test-SctSigningAndEncryption {
     must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the
     client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state
     messages are encrypted).
-    DECIDES: always Info. Investigate when the site component manager is not returned.
+    DECIDES: Warning when signing, SHA-256 or encryption is found and off. Pass otherwise. The approval method
+    is reported as a fact and not judged. Investigate when the site component manager is not returned.
+    (Maintainer's decision, 2026-12-07. Encryption is off by default in the product, so expect this warning
+    on most sites.)
     WHY: these settings decide how well client traffic is protected while the site still runs, and they are
     standard items in a security review of a site that will stay in service through a long migration.
     .PARAMETER SiteCode
@@ -3269,7 +3287,7 @@ function Test-SctSigningAndEncryption {
         [string] $SiteServer = 'localhost',
         $CimSession
     )
-    $id = 'SCT.SEC.005'; $name = 'Signing and encryption settings'; $area = 'Security'
+    $id = 'SCT.SEC.005'; $name = 'Signing and encryption are required'; $area = 'Security'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption'
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND (ComponentName='SMS_SITE_COMPONENT_MANAGER' OR ComponentName='SMS_POLICY_PROVIDER')" -f $SiteCode))
@@ -3293,7 +3311,10 @@ function Test-SctSigningAndEncryption {
         ClientApprovalValue = $approval
     }
     $word = { param($value) if ($null -eq $value) { 'not found' } elseif ($value) { 'on' } else { 'off' } }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+    # Only an explicit "off" warns; a setting that was not found does not.
+    $status = 'Pass'
+    if ($data.RequireSigning -eq $false -or $data.RequireSha256 -eq $false -or $data.UseEncryption -eq $false) { $status = 'Warning' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
         -Summary "Require signing: $(& $word $data.RequireSigning). Require SHA-256: $(& $word $data.RequireSha256). Use encryption: $(& $word $data.UseEncryption). Client approval: $approvalText."
 }
 

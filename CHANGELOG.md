@@ -2,6 +2,21 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## 0.13.0 (2026-12-07)
+
+Six checks now give a verdict instead of a bare fact, as decided by the maintainer after reading how other tools treat each setting.
+
+- SCT.CLOUD.004 client communication: **Fail** for plain HTTP (HTTP allowed, Enhanced HTTP off); Pass for HTTPS only or Enhanced HTTP.
+- SCT.CLIENT.004 software update-based client installation: **Warning** when on, Pass when off. Its name is now worded as the good state, "Software update-based client installation is off".
+- SCT.SUP.003 software update points: **Warning** when any does not use SSL to WSUS, Pass when all do. The database type stays a fact.
+- SCT.ACCT.002 discovery accounts: **Warning** when a named account is used, Pass when none is. The same treatment as the network access account.
+- SCT.DISC.001 discovery methods: **Warning** when Heartbeat Discovery is off; otherwise Info as before.
+- SCT.SEC.005: **Warning** when signing, SHA-256 or encryption is off, Pass otherwise. Renamed "Signing and encryption are required". Encryption is off by default in the product, so expect this warning on most sites. The approval method stays a fact.
+- Inventory and count checks stay Info.
+- Check Ids: the maintainer decided to keep the Ids as built and change the planning list instead. Nothing is renamed.
+
+On the lab site this turns three Info rows into Warnings (WSUS without SSL, a discovery account, encryption off) and two into Passes.
+
 ## 0.12.1 (2026-12-07)
 
 From the second run on the live lab site (0.12.0, 52 checks, 7 seconds, none failed to read).

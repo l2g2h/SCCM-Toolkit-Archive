@@ -66,7 +66,7 @@ How to read an entry:
 | SCT.INV.003 | Distribution points and PXE | Site inventory | Medium | Documented | `Test-SctDistributionPoint` |
 | SCT.REPL.006 | Third-party software update catalogs | Content to replace | Medium | Undocumented | `Test-SctThirdPartyUpdateCatalog` |
 | SCT.REPL.009 | Endpoint Protection and antimalware policies | Content to replace | Medium | Documented | `Test-SctAntimalwarePolicy` |
-| SCT.SEC.005 | Clients must sign what they send | Security | Medium | Undocumented | `Test-SctSigningAndEncryption` |
+| SCT.SEC.005 | Signing and encryption are required | Security | Medium | Undocumented | `Test-SctSigningAndEncryption` |
 | SCT.SUP.004 | Software updates in the default client settings | Software updates | Medium | Undocumented | `Test-SctUpdateClientSetting` |
 | SCT.INV.007 | Reporting services point and custom reports | Site inventory | Low | Documented | `Test-SctReportingPoint` |
 
@@ -696,14 +696,14 @@ Counts custom antimalware policies and reports whether the site has an Endpoint 
 - **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site that has no Endpoint Protection point and, as far as the snapshot shows, no custom policy, so no row has been seen. The role name is taken from the component list of that site.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies
 
-## SCT.SEC.005 Clients must sign what they send
+## SCT.SEC.005 Signing and encryption are required
 
 `Test-SctSigningAndEncryption` | Area: Security | Priority: Medium | Data source: Undocumented | Verified on a live site: No
 
 Reports the site's signing and encryption settings and how new computers are approved.
 
 - **Reads**: SMS_SCI_Component. From component SMS_SITE_COMPONENT_MANAGER: "Enforce Message Signing" (1 = clients must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state messages are encrypted).
-- **Decides**: Warning when signing or SHA-256 is found and off. Pass otherwise. Encryption and the approval method are reported as facts and not judged. Investigate when the site component manager is not returned. (Maintainer's decision, 2026-12-07, for signing; whether encryption off should warn is still open.)
+- **Decides**: Warning when signing, SHA-256 or encryption is found and off. Pass otherwise. The approval method is reported as a fact and not judged. Investigate when the site component manager is not returned. (Maintainer's decision, 2026-12-07. Encryption is off by default in the product, so expect this warning on most sites.)
 - **Why**: these settings decide how well client traffic is protected while the site still runs, and they are standard items in a security review of a site that will stay in service through a long migration.
 - **Note**: NOT VERIFIED against the console. The four property names and their values were seen on a live 2603 site (signing 1, SHA-256 1, encryption 0, approval 1). Which console option each approval number stands for (taken here as 0 = manual, 1 = computers in trusted domains, 2 = all computers) is an assumption until compared with Hierarchy Settings > Client Approval and Conflicting Records.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption

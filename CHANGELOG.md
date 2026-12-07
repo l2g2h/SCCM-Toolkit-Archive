@@ -11,10 +11,11 @@ Six checks now give a verdict instead of a bare fact, as decided by the maintain
 - SCT.SUP.003 software update points: **Warning** when any does not use SSL to WSUS, Pass when all do. The database type stays a fact.
 - SCT.ACCT.002 discovery accounts: **Warning** when a named account is used, Pass when none is. The same treatment as the network access account.
 - SCT.DISC.001 discovery methods: **Warning** when Heartbeat Discovery is off; otherwise Info as before.
-- SCT.SEC.005: **Warning** when signing or SHA-256 is off, Pass otherwise. Renamed "Clients must sign what they send". Encryption and the approval method stay facts; whether encryption off should warn is still open.
+- SCT.SEC.005: **Warning** when signing, SHA-256 or encryption is off, Pass otherwise. Renamed "Signing and encryption are required". Encryption is off by default in the product, so expect this warning on most sites. The approval method stays a fact.
 - Inventory and count checks stay Info.
+- Check Ids: the maintainer decided to keep the Ids as built and change the planning list instead. Nothing is renamed.
 
-On the lab site this turns three Info rows into Warnings (WSUS without SSL, a discovery account) and three into Passes.
+On the lab site this turns three Info rows into Warnings (WSUS without SSL, a discovery account, encryption off) and two into Passes.
 
 ## 0.12.1 (2026-12-07)
 

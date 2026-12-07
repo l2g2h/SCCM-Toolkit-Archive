@@ -3257,9 +3257,10 @@ function Test-SctSigningAndEncryption {
     must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the
     client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state
     messages are encrypted).
-    DECIDES: Warning when signing or SHA-256 is found and off. Pass otherwise. Encryption and the approval
-    method are reported as facts and not judged. Investigate when the site component manager is not returned.
-    (Maintainer's decision, 2026-12-07, for signing; whether encryption off should warn is still open.)
+    DECIDES: Warning when signing, SHA-256 or encryption is found and off. Pass otherwise. The approval method
+    is reported as a fact and not judged. Investigate when the site component manager is not returned.
+    (Maintainer's decision, 2026-12-07. Encryption is off by default in the product, so expect this warning
+    on most sites.)
     WHY: these settings decide how well client traffic is protected while the site still runs, and they are
     standard items in a security review of a site that will stay in service through a long migration.
     .PARAMETER SiteCode
@@ -3286,7 +3287,7 @@ function Test-SctSigningAndEncryption {
         [string] $SiteServer = 'localhost',
         $CimSession
     )
-    $id = 'SCT.SEC.005'; $name = 'Clients must sign what they send'; $area = 'Security'
+    $id = 'SCT.SEC.005'; $name = 'Signing and encryption are required'; $area = 'Security'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption'
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND (ComponentName='SMS_SITE_COMPONENT_MANAGER' OR ComponentName='SMS_POLICY_PROVIDER')" -f $SiteCode))
@@ -3312,7 +3313,7 @@ function Test-SctSigningAndEncryption {
     $word = { param($value) if ($null -eq $value) { 'not found' } elseif ($value) { 'on' } else { 'off' } }
     # Only an explicit "off" warns; a setting that was not found does not.
     $status = 'Pass'
-    if ($data.RequireSigning -eq $false -or $data.RequireSha256 -eq $false) { $status = 'Warning' }
+    if ($data.RequireSigning -eq $false -or $data.RequireSha256 -eq $false -or $data.UseEncryption -eq $false) { $status = 'Warning' }
     New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
         -Summary "Require signing: $(& $word $data.RequireSigning). Require SHA-256: $(& $word $data.RequireSha256). Use encryption: $(& $word $data.UseEncryption). Client approval: $approvalText."
 }

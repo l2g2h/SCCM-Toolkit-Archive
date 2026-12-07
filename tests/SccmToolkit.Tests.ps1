@@ -1444,8 +1444,8 @@ Describe 'Test-SctSigningAndEncryption' {
             [pscustomobject]@{ ComponentName = 'SMS_POLICY_PROVIDER'; Props = @([pscustomobject]@{ PropertyName = 'Use Encryption'; Value = 0 }) }
         }
         $r = Test-SctSigningAndEncryption -SiteCode CON
-        # Signing and SHA-256 on: Pass, even with encryption off (encryption is a fact, not judged).
-        $r.Status | Should -Be 'Pass'
+        # Signing and SHA-256 on but encryption off (the product default): Warning.
+        $r.Status | Should -Be 'Warning'
         $r.Data.RequireSigning | Should -Be $true
         $r.Data.RequireSha256 | Should -Be $true
         $r.Data.UseEncryption | Should -Be $false
@@ -1465,6 +1465,15 @@ Describe 'Test-SctSigningAndEncryption' {
     It 'returns Investigate when the component is missing' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctSigningAndEncryption -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+    It 'passes when signing, SHA-256 and encryption are all on' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'Enforce Message Signing'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'Enforce Enhanced Hash Algorithm'; Value = 1 }) }
+            [pscustomobject]@{ ComponentName = 'SMS_POLICY_PROVIDER'; Props = @([pscustomobject]@{ PropertyName = 'Use Encryption'; Value = 1 }) }
+        }
+        (Test-SctSigningAndEncryption -SiteCode CON).Status | Should -Be 'Pass'
     }
     It 'does not warn for a setting that was not found' {
         Mock -ModuleName SccmToolkit Get-SctCimData {

@@ -8,7 +8,7 @@ How to read an entry:
 - **Decides**: how the status is chosen. Status words are explained in [02-using.md](02-using.md#what-the-status-words-mean).
 - **Why**: why the answer matters for a move to co-management or to Intune only.
 - **Data source**: `Documented` means Microsoft documents the class and properties. `Undocumented` means the check reads site settings Microsoft does not document, so its names came from general knowledge of the product or from what community tools read.
-- **Verified on a live site**: "Yes, on <version>" means the check's result was compared with the Configuration Manager console on a live site of that version and matched. As of 2026-12-07 four checks are verified (SCT.OPS.001, SCT.CLOUD.004, SCT.CLIENT.001 and SCT.CLIENT.003, on 2603); the rest ran on a live site without error but have not been compared with the console. See [07-status-and-roadmap.md](07-status-and-roadmap.md).
+- **Verified on a live site**: "Yes, on <version>" means the check's result was compared with the Configuration Manager console on a live site of that version and matched. As of 2026-12-07 five checks are verified (SCT.OPS.001, SCT.CLOUD.004, SCT.CLIENT.001, SCT.CLIENT.003 and SCT.CLIENT.004, on 2603); the rest ran on a live site without error but have not been compared with the console. See [07-status-and-roadmap.md](07-status-and-roadmap.md).
 
 ## Summary
 
@@ -66,6 +66,9 @@ How to read an entry:
 | SCT.INV.003 | Distribution points and PXE | Site inventory | Medium | Documented | `Test-SctDistributionPoint` |
 | SCT.REPL.006 | Third-party software update catalogs | Content to replace | Medium | Undocumented | `Test-SctThirdPartyUpdateCatalog` |
 | SCT.REPL.009 | Endpoint Protection and antimalware policies | Content to replace | Medium | Documented | `Test-SctAntimalwarePolicy` |
+| SCT.SEC.005 | Signing and encryption settings | Security | Medium | Undocumented | `Test-SctSigningAndEncryption` |
+| SCT.SUP.004 | Software updates in the default client settings | Software updates | Medium | Undocumented | `Test-SctUpdateClientSetting` |
+| SCT.INV.007 | Reporting services point and custom reports | Site inventory | Low | Documented | `Test-SctReportingPoint` |
 
 ## SCT.SITE.001 Site version is in support
 
@@ -479,14 +482,14 @@ Reports how clients are allowed to talk to the site: HTTPS only, Enhanced HTTP, 
 
 ## SCT.CLIENT.004 Software update-based client installation
 
-`Test-SctUpdateBasedClientInstall` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: No
+`Test-SctUpdateBasedClientInstall` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: Yes, on 2603
 
 Reports whether the site publishes the client to WSUS (software update-based client installation).
 
 - **Reads**: SMS_SCI_Component, component SMS_WSUS_CONFIGURATION_MANAGER, property SMSClientDeployment (Value1 = Disabled when off).
 - **Decides**: always Info. Investigate when the component or the property is missing.
 - **Why**: with this on, every domain computer that scans against the software update point installs or reinstalls the client by itself. It has to be off before clients are removed, or removed clients come back.
-- **Note**: NOT VERIFIED against the console. The property name and the value Disabled were seen on a live 2603 site where the setting is off; the value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+- **Note**: VERIFIED on 2603 for the off state: the value Disabled was compared with the console (box unticked) and matched. The value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
 
 ## SCT.ACCT.002 Active Directory discovery accounts
@@ -692,3 +695,39 @@ Counts custom antimalware policies and reports whether the site has an Endpoint 
 - **Why**: antimalware policies have to exist as Intune endpoint security policies before the Endpoint Protection workload is moved, or devices fall back to defaults.
 - **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site that has no Endpoint Protection point and, as far as the snapshot shows, no custom policy, so no row has been seen. The role name is taken from the component list of that site.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies
+
+## SCT.SEC.005 Signing and encryption settings
+
+`Test-SctSigningAndEncryption` | Area: Security | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports the site's signing and encryption settings and how new computers are approved.
+
+- **Reads**: SMS_SCI_Component. From component SMS_SITE_COMPONENT_MANAGER: "Enforce Message Signing" (1 = clients must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state messages are encrypted).
+- **Decides**: always Info. Investigate when the site component manager is not returned.
+- **Why**: these settings decide how well client traffic is protected while the site still runs, and they are standard items in a security review of a site that will stay in service through a long migration.
+- **Note**: NOT VERIFIED against the console. The four property names and their values were seen on a live 2603 site (signing 1, SHA-256 1, encryption 0, approval 1). Which console option each approval number stands for (taken here as 0 = manual, 1 = computers in trusted domains, 2 = all computers) is an assumption until compared with Hierarchy Settings > Client Approval and Conflicting Records.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption
+
+## SCT.SUP.004 Software updates in the default client settings
+
+`Test-SctUpdateClientSetting` | Area: Software updates | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports the software update switches in the default client settings.
+
+- **Reads**: SMS_SCI_ClientComp, client component "Software Updates": Flags (not 0 = software updates enabled on clients), and properties WUfBEnabled, O365Management (the site manages Microsoft 365 Apps updates) and EnableThirdPartyUpdates.
+- **Decides**: always Info. Investigate when the component is missing.
+- **Why**: each switch that is on is something the site does for devices today and something Intune has to take over: update rings for Windows, an update channel policy for Microsoft 365 Apps, and a replacement for third-party updates. These are the defaults only; custom client settings can override them.
+- **Note**: NOT VERIFIED against the console. The property names were seen on a live 2603 site with all three off and Flags = 1. That Flags 1 means "enabled" and 0 "disabled" is an assumption taken from the pattern across client components; the on value of each property has not been seen. Custom client settings are not read.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings#software-updates
+
+## SCT.INV.007 Reporting services point and custom reports
+
+`Test-SctReportingPoint` | Area: Site inventory | Priority: Low | Data source: Documented | Verified on a live site: No
+
+Reports whether the site has a reporting services point.
+
+- **Reads**: SMS_SystemResourceList rows with RoleName "SMS SRS Reporting Point".
+- **Decides**: always Info, naming the servers. A count of 0 when there is none.
+- **Why**: reports that people wrote themselves live in SQL Server Reporting Services, are not part of the site backup, and do not carry over to Intune. Where a reporting point exists, someone has to list the custom reports and decide what replaces them.
+- **Note**: NOT VERIFIED. The role name is taken from the component list of a live 2603 site that has no reporting point installed, so no row has been seen. The check cannot count custom reports: they are not in the SMS Provider. The result holds server names.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/manage/introduction-to-reporting

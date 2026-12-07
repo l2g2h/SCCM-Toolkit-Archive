@@ -113,6 +113,9 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.INV.003'; Command = 'Test-SctDistributionPoint'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.006'; Command = 'Test-SctThirdPartyUpdateCatalog'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.REPL.009'; Command = 'Test-SctAntimalwarePolicy'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SEC.005'; Command = 'Test-SctSigningAndEncryption'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.SUP.004'; Command = 'Test-SctUpdateClientSetting'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.INV.007'; Command = 'Test-SctReportingPoint'; Priority = 'Low'; DataSource = 'Documented' }
 )
 
 # Checks that have been compared with the console on a live site, and the Configuration Manager version of
@@ -134,6 +137,9 @@ $script:SctVerifiedTable = @{
     # push account the check listed.
     'SCT.CLIENT.001' = '2603'
     'SCT.CLIENT.003' = '2603'
+    # 2026-12-07, lab site on 2603: Software Update-Based Client Installation Properties showed the box
+    # unticked, as the check reported. Only the "off" state has been seen.
+    'SCT.CLIENT.004' = '2603'
 }
 
 # Which site checks are shown beside which Microsoft 365 pack tests in the combined report
@@ -2220,9 +2226,8 @@ function Test-SctUpdateBasedClientInstall {
     .OUTPUTS
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    NOT VERIFIED against the console. The property name and the value Disabled were seen on a live 2603 site
-    where the setting is off; the value it has when on was not seen, so anything other than Disabled is
-    reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+    VERIFIED on 2603 for the off state: the value Disabled was compared with the console (box unticked) and
+    matched. The value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
     #>
@@ -3227,6 +3232,178 @@ function Test-SctAntimalwarePolicy {
         -Summary "$roleText $($policies.Count) custom antimalware policy(ies), $deployed deployed."
 }
 
+function Test-SctSigningAndEncryption {
+    <#
+    .SYNOPSIS
+    Reports the site's signing and encryption settings and how new computers are approved.
+    .DESCRIPTION
+    Check SCT.SEC.005.
+    READS: SMS_SCI_Component. From component SMS_SITE_COMPONENT_MANAGER: "Enforce Message Signing" (1 = clients
+    must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the
+    client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state
+    messages are encrypted).
+    DECIDES: always Info. Investigate when the site component manager is not returned.
+    WHY: these settings decide how well client traffic is protected while the site still runs, and they are
+    standard items in a security review of a site that will stay in service through a long migration.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctSigningAndEncryption -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. The four property names and their values were seen on a live 2603 site
+    (signing 1, SHA-256 1, encryption 0, approval 1). Which console option each approval number stands for
+    (taken here as 0 = manual, 1 = computers in trusted domains, 2 = all computers) is an assumption until
+    compared with Hierarchy Settings > Client Approval and Conflicting Records.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SEC.005'; $name = 'Signing and encryption settings'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND (ComponentName='SMS_SITE_COMPONENT_MANAGER' OR ComponentName='SMS_POLICY_PROVIDER')" -f $SiteCode))
+    $manager = $components | Where-Object { $_.ComponentName -eq 'SMS_SITE_COMPONENT_MANAGER' } | Select-Object -First 1
+    $policy = $components | Where-Object { $_.ComponentName -eq 'SMS_POLICY_PROVIDER' } | Select-Object -First 1
+    if (-not $manager) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'The site component manager settings were not found in the site control data.'
+    }
+    # $null stays $null: "not found" must not read as "off".
+    $asBool = { param($value) if ($null -eq $value) { $null } else { ([int]$value -ne 0) } }
+    $approval = Get-SctSciProperty -Item $manager -Name 'Auto Approval'
+    $approvalText = 'Unknown'
+    $approvalNames = @{ 0 = 'Manual'; 1 = 'Computers in trusted domains'; 2 = 'All computers' }
+    if ($null -ne $approval -and $approvalNames.ContainsKey([int]$approval)) { $approvalText = $approvalNames[[int]$approval] }
+    $data = [pscustomobject]@{
+        RequireSigning      = (& $asBool (Get-SctSciProperty -Item $manager -Name 'Enforce Message Signing'))
+        RequireSha256       = (& $asBool (Get-SctSciProperty -Item $manager -Name 'Enforce Enhanced Hash Algorithm'))
+        UseEncryption       = (& $asBool (Get-SctSciProperty -Item $policy -Name 'Use Encryption'))
+        ClientApproval      = $approvalText
+        ClientApprovalValue = $approval
+    }
+    $word = { param($value) if ($null -eq $value) { 'not found' } elseif ($value) { 'on' } else { 'off' } }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "Require signing: $(& $word $data.RequireSigning). Require SHA-256: $(& $word $data.RequireSha256). Use encryption: $(& $word $data.UseEncryption). Client approval: $approvalText."
+}
+
+function Test-SctUpdateClientSetting {
+    <#
+    .SYNOPSIS
+    Reports the software update switches in the default client settings.
+    .DESCRIPTION
+    Check SCT.SUP.004.
+    READS: SMS_SCI_ClientComp, client component "Software Updates": Flags (not 0 = software updates enabled on
+    clients), and properties WUfBEnabled, O365Management (the site manages Microsoft 365 Apps updates) and
+    EnableThirdPartyUpdates.
+    DECIDES: always Info. Investigate when the component is missing.
+    WHY: each switch that is on is something the site does for devices today and something Intune has to take
+    over: update rings for Windows, an update channel policy for Microsoft 365 Apps, and a replacement for
+    third-party updates. These are the defaults only; custom client settings can override them.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctUpdateClientSetting -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED against the console. The property names were seen on a live 2603 site with all three off and
+    Flags = 1. That Flags 1 means "enabled" and 0 "disabled" is an assumption taken from the pattern across
+    client components; the on value of each property has not been seen. Custom client settings are not read.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings#software-updates
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SUP.004'; $name = 'Software updates in the default client settings'; $area = 'Software updates'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings#software-updates'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_ClientComp WHERE SiteCode='{0}' AND ClientComponentName='Software Updates'" -f $SiteCode))
+    $component = $components | Select-Object -First 1
+    if (-not $component) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary 'The software updates client component was not found in the site control data.'
+    }
+    $on = { param($propertyName) $v = Get-SctSciProperty -Item $component -Name $propertyName; ($null -ne $v -and [int]$v -ne 0) }
+    $data = [pscustomobject]@{
+        Enabled                = ([int]$component.Flags -ne 0)
+        Flags                  = $component.Flags
+        WindowsUpdatePolicies  = (& $on 'WUfBEnabled')
+        Microsoft365AppUpdates = (& $on 'O365Management')
+        ThirdPartyUpdates      = (& $on 'EnableThirdPartyUpdates')
+    }
+    $words = @{ $true = 'on'; $false = 'off' }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary ("Default client settings: software updates on clients $($words[$data.Enabled]); Microsoft 365 Apps updates managed by the site $($words[$data.Microsoft365AppUpdates]); " +
+            "third-party updates $($words[$data.ThirdPartyUpdates]); Windows Update client policies $($words[$data.WindowsUpdatePolicies]). Custom client settings can override these.")
+}
+
+function Test-SctReportingPoint {
+    <#
+    .SYNOPSIS
+    Reports whether the site has a reporting services point.
+    .DESCRIPTION
+    Check SCT.INV.007.
+    READS: SMS_SystemResourceList rows with RoleName "SMS SRS Reporting Point".
+    DECIDES: always Info, naming the servers. A count of 0 when there is none.
+    WHY: reports that people wrote themselves live in SQL Server Reporting Services, are not part of the site
+    backup, and do not carry over to Intune. Where a reporting point exists, someone has to list the custom
+    reports and decide what replaces them.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctReportingPoint -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The role name is taken from the component list of a live 2603 site that has no reporting
+    point installed, so no row has been seen. The check cannot count custom reports: they are not in the SMS
+    Provider. The result holds server names.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/introduction-to-reporting
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.INV.007'; $name = 'Reporting services point and custom reports'; $area = 'Site inventory'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/introduction-to-reporting'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT ServerName, RoleName, SiteCode FROM SMS_SystemResourceList WHERE RoleName='SMS SRS Reporting Point'")
+    $servers = @($rows | ForEach-Object { ([string]$_.ServerName).ToLower() } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ Count = $servers.Count; Servers = $servers }
+    if ($servers.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no reporting services point.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($servers.Count) reporting services point(s). Custom reports are not in the site backup and do not carry over; list them in SQL Server Reporting Services."
+}
+
 function Test-SctAccess {
     <#
     .SYNOPSIS
@@ -3869,5 +4046,6 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctActiveDirectoryPublishing, Test-SctClientVersion, Test-SctHierarchy, Test-SctSiteSystemRole, Test-SctProviderAndDatabase,
     Test-SctCollection, Test-SctClientSetting, Test-SctConfigurationBaseline, Test-SctOsDeploymentContent, Test-SctEntraConnection,
     Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy,
+    Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport

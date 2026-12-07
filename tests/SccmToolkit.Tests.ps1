@@ -581,8 +581,8 @@ Describe 'Verified marker' {
         $checks = @(Get-SctCheck)
         $checks.Count | Should -BeGreaterThan 20
         @($checks | Where-Object { $null -eq $_.Verified }).Count | Should -Be 0
-        # Four so far, all compared with the console on a 2603 lab site. Change this with the table.
-        @($checks | Where-Object { $_.Verified } | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('SCT.CLIENT.001', 'SCT.CLIENT.003', 'SCT.CLOUD.004', 'SCT.OPS.001')
+        # Five so far, all compared with the console on a 2603 lab site. Change this with the table.
+        @($checks | Where-Object { $_.Verified } | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('SCT.CLIENT.001', 'SCT.CLIENT.003', 'SCT.CLIENT.004', 'SCT.CLOUD.004', 'SCT.OPS.001')
         ($checks | Where-Object { $_.Id -eq 'SCT.OPS.001' }).VerifiedOn | Should -Be '2603'
     }
     It 'is carried on a result row' {
@@ -1415,6 +1415,72 @@ Describe 'Test-SctAntimalwarePolicy' {
         $r = Test-SctAntimalwarePolicy -SiteCode CON
         $r.Data.EndpointProtectionPoint | Should -Be $false
         $r.Summary | Should -Match 'no Endpoint Protection point'
+    }
+}
+
+Describe 'Test-SctSigningAndEncryption' {
+    It 'reads the four settings as a live 2603 site returned them' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'Enforce Message Signing'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'Enforce Enhanced Hash Algorithm'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'Auto Approval'; Value = 1 }) }
+            [pscustomobject]@{ ComponentName = 'SMS_POLICY_PROVIDER'; Props = @([pscustomobject]@{ PropertyName = 'Use Encryption'; Value = 0 }) }
+        }
+        $r = Test-SctSigningAndEncryption -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.RequireSigning | Should -Be $true
+        $r.Data.RequireSha256 | Should -Be $true
+        $r.Data.UseEncryption | Should -Be $false
+        $r.Data.ClientApproval | Should -Be 'Computers in trusted domains'
+        $r.Summary | Should -Match 'Use encryption: off'
+    }
+    It 'says "not found" for a setting that is missing instead of calling it off' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'Enforce Message Signing'; Value = 0 }) }
+        }
+        $r = Test-SctSigningAndEncryption -SiteCode CON
+        $r.Summary | Should -Match 'Require signing: off'
+        $r.Summary | Should -Match 'Use encryption: not found'
+        $r.Data.ClientApproval | Should -Be 'Unknown'
+    }
+    It 'returns Investigate when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSigningAndEncryption -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctUpdateClientSetting' {
+    It 'reads the switches' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ClientComponentName = 'Software Updates'; Flags = 1; Props = @(
+                    [pscustomobject]@{ PropertyName = 'WUfBEnabled'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'O365Management'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'EnableThirdPartyUpdates'; Value = 0 }) }
+        }
+        $r = Test-SctUpdateClientSetting -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $true
+        $r.Data.Microsoft365AppUpdates | Should -Be $true
+        $r.Data.ThirdPartyUpdates | Should -Be $false
+    }
+    It 'returns Investigate when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctUpdateClientSetting -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctReportingPoint' {
+    It 'names the reporting point servers' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ServerName = 'RPT01.CONTOSO.COM'; RoleName = 'SMS SRS Reporting Point'; SiteCode = 'CON' } }
+        $r = Test-SctReportingPoint -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 1
+        $r.Data.Servers | Should -Be 'rpt01.contoso.com'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctReportingPoint -SiteCode CON).Summary | Should -Match 'no reporting services point'
     }
 }
 

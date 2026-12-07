@@ -229,6 +229,9 @@ For the first run on any site, compare each result with what the console shows:
 | SCT.REPL.008, .009 | Administration > Client Settings; Assets and Compliance > Endpoint Protection > Antimalware Policies |
 | SCT.REPL.011 | Software Library > Operating Systems > Boot Images, Operating System Images, Operating System Upgrade Packages, Driver Packages |
 | SCT.CLOUD.003 | Administration > Cloud Services > Azure Services, Microsoft Entra Tenants |
+| SCT.SEC.005 | Administration > Site Configuration > Sites > Properties > Signing and Encryption; Sites > Hierarchy Settings > Client Approval and Conflicting Records |
+| SCT.SUP.004 | Administration > Client Settings > Default Client Settings > Software Updates |
+| SCT.INV.007 | Administration > Site Configuration > Servers and Site System Roles (Reporting services point); Monitoring > Reporting |
 
 Console paths are from general knowledge of the product and may differ slightly by version.
 

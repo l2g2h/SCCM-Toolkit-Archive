@@ -945,6 +945,17 @@ Describe 'Test-SctDiscoveryMethod with Heartbeat and Network Discovery' {
         @($r.Data | Where-Object Method -eq 'Heartbeat Discovery').Count | Should -Be 0
         $r.Summary | Should -Match 'No discovery method is enabled'
     }
+    It 'warns when Heartbeat Discovery is off' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SCI_ClientConfig') {
+                return [pscustomobject]@{ ItemName = 'Client Properties'; Props = @([pscustomobject]@{ PropertyName = 'Enable Heartbeat DDR'; Value = 0; Value1 = 'REG_DWORD' }) }
+            }
+            [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'ACTIVE' }) }
+        }
+        $r = Test-SctDiscoveryMethod -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Summary | Should -Match 'Heartbeat Discovery is off'
+    }
 }
 
 Describe 'Test-SctClientCommunication' {
@@ -965,7 +976,7 @@ Describe 'Test-SctClientCommunication' {
         $global:SctTestRows = New-CommRows 1248 0
         Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
         $r = Test-SctClientCommunication -SiteCode CON
-        $r.Status | Should -Be 'Info'
+        $r.Status | Should -Be 'Pass'
         $r.Data.Mode | Should -Be 'Enhanced HTTP'
         $r.Data.ChecksCrl | Should -Be $true
         $r.Data.UsesPkiCert | Should -Be $false
@@ -975,6 +986,7 @@ Describe 'Test-SctClientCommunication' {
         $global:SctTestRows = New-CommRows 63 1
         Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
         $r = Test-SctClientCommunication -SiteCode CON
+        $r.Status | Should -Be 'Pass'
         $r.Data.Mode | Should -Be 'HTTPS only'
         $r.Summary | Should -Match '1 of 2'
         $r.Data.Roles[0].Server | Should -Be 'CM01.contoso.com'
@@ -983,6 +995,7 @@ Describe 'Test-SctClientCommunication' {
         $global:SctTestRows = New-CommRows 224 0
         Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
         $r = Test-SctClientCommunication -SiteCode CON
+        $r.Status | Should -Be 'Fail'
         $r.Data.Mode | Should -Be 'HTTP or HTTPS, without Enhanced HTTP'
         $r.Summary | Should -Match 'deprecated'
     }
@@ -996,12 +1009,13 @@ Describe 'Test-SctUpdateBasedClientInstall' {
     It 'reports off for the value Disabled' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'SMSClientDeployment'; Value = 0; Value1 = 'Disabled' }) } }
         $r = Test-SctUpdateBasedClientInstall -SiteCode CON
-        $r.Status | Should -Be 'Info'
+        $r.Status | Should -Be 'Pass'
         $r.Data.Enabled | Should -Be $false
     }
     It 'reports on for any other value' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'SMSClientDeployment'; Value = 0; Value1 = 'Enabled' }) } }
         $r = Test-SctUpdateBasedClientInstall -SiteCode CON
+        $r.Status | Should -Be 'Warning'
         $r.Data.Enabled | Should -Be $true
         $r.Summary | Should -Match 'Turn it off'
     }
@@ -1022,7 +1036,7 @@ Describe 'Test-SctDiscoveryAccount' {
             [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; PropLists = @() }
         }
         $r = Test-SctDiscoveryAccount -SiteCode CON
-        $r.Status | Should -Be 'Info'
+        $r.Status | Should -Be 'Warning'
         $r.Data.Count | Should -Be 1
         $r.Data.Accounts | Should -Be 'CONTOSO\svc-discovery'
         @($r.Data.ByComponent).Count | Should -Be 2
@@ -1030,6 +1044,7 @@ Describe 'Test-SctDiscoveryAccount' {
     It 'says so when no account is set' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; PropLists = @() } }
         $r = Test-SctDiscoveryAccount -SiteCode CON
+        $r.Status | Should -Be 'Pass'
         $r.Data.Count | Should -Be 0
         $r.Summary | Should -Match 'computer account'
     }
@@ -1046,7 +1061,7 @@ Describe 'Test-SctUpdatePointConnection' {
                     [pscustomobject]@{ PropertyName = 'DBServerName'; Value = 0; Value2 = 'CM01.contoso.com\MICROSOFT##WID' }) }
         }
         $r = Test-SctUpdatePointConnection -SiteCode CON
-        $r.Status | Should -Be 'Info'
+        $r.Status | Should -Be 'Warning'
         $r.Data.WithSsl | Should -Be 0
         $r.Data.OnInternalDatabase | Should -Be 1
         $r.Data.Points[0].Port | Should -Be 8530
@@ -1059,6 +1074,7 @@ Describe 'Test-SctUpdatePointConnection' {
                     [pscustomobject]@{ PropertyName = 'DBServerName'; Value = 0; Value2 = 'SQL01.contoso.com' }) }
         }
         $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Status | Should -Be 'Pass'
         $r.Data.WithSsl | Should -Be 1
         $r.Data.Points[0].Database | Should -Be 'SQL Server'
     }
@@ -1428,7 +1444,8 @@ Describe 'Test-SctSigningAndEncryption' {
             [pscustomobject]@{ ComponentName = 'SMS_POLICY_PROVIDER'; Props = @([pscustomobject]@{ PropertyName = 'Use Encryption'; Value = 0 }) }
         }
         $r = Test-SctSigningAndEncryption -SiteCode CON
-        $r.Status | Should -Be 'Info'
+        # Signing and SHA-256 on: Pass, even with encryption off (encryption is a fact, not judged).
+        $r.Status | Should -Be 'Pass'
         $r.Data.RequireSigning | Should -Be $true
         $r.Data.RequireSha256 | Should -Be $true
         $r.Data.UseEncryption | Should -Be $false
@@ -1440,6 +1457,7 @@ Describe 'Test-SctSigningAndEncryption' {
             [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'Enforce Message Signing'; Value = 0 }) }
         }
         $r = Test-SctSigningAndEncryption -SiteCode CON
+        $r.Status | Should -Be 'Warning'
         $r.Summary | Should -Match 'Require signing: off'
         $r.Summary | Should -Match 'Use encryption: not found'
         $r.Data.ClientApproval | Should -Be 'Unknown'
@@ -1447,6 +1465,12 @@ Describe 'Test-SctSigningAndEncryption' {
     It 'returns Investigate when the component is missing' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctSigningAndEncryption -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+    It 'does not warn for a setting that was not found' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'Enforce Message Signing'; Value = 1 }) }
+        }
+        (Test-SctSigningAndEncryption -SiteCode CON).Status | Should -Be 'Pass'
     }
 }
 

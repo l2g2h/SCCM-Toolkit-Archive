@@ -57,30 +57,42 @@ Describe 'Test-SctCoManagement' {
 }
 
 Describe 'Test-SctClientPush' {
-    It 'passes when automatic push is off and Kerberos is required' {
-        Mock -ModuleName SccmToolkit Get-SctCimData {
-            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
-            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 3; Value1 = '' }
-        }
-        $r = Test-SctClientPush -SiteCode CON
-        $r.Status | Should -Be 'Pass'
-        $r.Data.NtlmFallbackAllowed | Should -BeFalse
-    }
-    It 'warns when automatic push is on' {
-        Mock -ModuleName SccmToolkit Get-SctCimData {
-            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Active' }
-            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 3; Value1 = '' }
-        }
-        (Test-SctClientPush -SiteCode CON).Status | Should -Be 'Warning'
-    }
-    It 'warns when NTLM fallback is allowed' {
+    It 'passes when automatic push is off and NTLM fallback is not allowed (value 2)' {
         Mock -ModuleName SccmToolkit Get-SctCimData {
             [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
             [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 2; Value1 = '' }
         }
         $r = Test-SctClientPush -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $r.Data.NtlmFallbackAllowed | Should -BeFalse
+    }
+    It 'warns when automatic push is on, without mentioning NTLM when fallback is off (the lab site, as the console shows it)' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Active' }
+            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 2; Value1 = '' }
+        }
+        $r = Test-SctClientPush -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.NtlmFallbackAllowed | Should -Be $false
+        $r.Summary | Should -Not -Match 'NTLM'
+    }
+    It 'warns when NTLM fallback is allowed (value 3)' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
+            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 3; Value1 = '' }
+        }
+        $r = Test-SctClientPush -SiteCode CON
         $r.Status | Should -Be 'Warning'
         $r.Summary | Should -Match 'NTLM'
+    }
+    It 'leaves NTLM fallback unknown for a value it does not know' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'Inactive' }
+            [pscustomobject]@{ PropertyName = 'ENABLEKERBEROSCHECK'; Value = 0; Value1 = '' }
+        }
+        $r = Test-SctClientPush -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $null -eq $r.Data.NtlmFallbackAllowed | Should -Be $true
     }
     It 'returns Investigate when the setting is missing' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -102,6 +114,21 @@ Describe 'Test-SctInactiveClient' {
     It 'returns Info when the site has no clients' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 0; ClientsActive = 0; ClientsInactive = 0 } }
         (Test-SctInactiveClient -SiteCode CON).Status | Should -Be 'Info'
+    }
+    It 'counts clients as active plus inactive, not as the members of the collection' {
+        # The shape seen on the first live run: 10 devices in All Systems, 2 of them clients.
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 10; ClientsActive = 2; ClientsInactive = 0 } }
+        $r = Test-SctInactiveClient -SiteCode CON
+        $r.Data.Total | Should -Be 2
+        $r.Data.Members | Should -Be 10
+        $r.Summary | Should -Match '0 of 2 clients'
+        $r.Summary | Should -Match '8 more devices in the collection have no client'
+    }
+    It 'does not let devices without a client hide inactive clients' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 100; ClientsActive = 6; ClientsInactive = 4 } }
+        $r = Test-SctInactiveClient -SiteCode CON
+        $r.Data.InactivePercent | Should -Be 40
+        $r.Status | Should -Be 'Warning'
     }
 }
 
@@ -292,7 +319,7 @@ Describe 'Test-SctDiscoveryMethod' {
         Mock -ModuleName SccmToolkit Get-SctCimData {
             [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'INACTIVE' }) }
         }
-        (Test-SctDiscoveryMethod -SiteCode CON).Summary | Should -Match 'No Active Directory or network discovery'
+        (Test-SctDiscoveryMethod -SiteCode CON).Summary | Should -Match 'No discovery method is enabled'
     }
     It 'returns Investigate when no discovery component is returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -554,8 +581,9 @@ Describe 'Verified marker' {
         $checks = @(Get-SctCheck)
         $checks.Count | Should -BeGreaterThan 20
         @($checks | Where-Object { $null -eq $_.Verified }).Count | Should -Be 0
-        # Nothing has been verified yet. When the first check is, change this expectation with it.
-        @($checks | Where-Object { $_.Verified }).Count | Should -Be 0
+        # Four so far, all compared with the console on a 2603 lab site. Change this with the table.
+        @($checks | Where-Object { $_.Verified } | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('SCT.CLIENT.001', 'SCT.CLIENT.003', 'SCT.CLOUD.004', 'SCT.OPS.001')
+        ($checks | Where-Object { $_.Id -eq 'SCT.OPS.001' }).VerifiedOn | Should -Be '2603'
     }
     It 'is carried on a result row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ BoundaryID = 1; GroupCount = 1 } }
@@ -716,10 +744,27 @@ Describe 'Test-SctAutoDeploymentRule' {
 
 Describe 'Test-SctPackage' {
     It 'counts classic packages' {
-        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ PackageID = 'CON00020' }; [pscustomobject]@{ PackageID = 'CON00021' } }
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PackageID = 'CON00020'; Name = 'Contoso VPN'; IsPredefinedPackage = $false }
+            [pscustomobject]@{ PackageID = 'CON00021'; Name = 'Contoso Fonts'; IsPredefinedPackage = $false }
+        }
         $r = Test-SctPackage -SiteCode CON
         $r.Status | Should -Be 'Info'
         $r.Data.Packages | Should -Be 2
+        $r.Data.BuiltIn | Should -Be 0
+    }
+    It 'does not count the packages Configuration Manager created for itself' {
+        # The three packages a fresh site has (first live run).
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PackageID = 'CON00001'; Name = 'User State Migration Tool for Windows'; IsPredefinedPackage = $false }
+            [pscustomobject]@{ PackageID = 'CON00004'; Name = 'Configuration Manager Client Package'; IsPredefinedPackage = $true }
+            [pscustomobject]@{ PackageID = 'CON00007'; Name = 'Configuration Manager Client Piloting Package'; IsPredefinedPackage = $false }
+            [pscustomobject]@{ PackageID = 'CON00020'; Name = 'Contoso VPN'; IsPredefinedPackage = $false }
+        }
+        $r = Test-SctPackage -SiteCode CON
+        $r.Data.Packages | Should -Be 1
+        $r.Data.BuiltIn | Should -Be 3
+        $r.Summary | Should -Match 'not counting 3'
     }
     It 'reports zero without the replacement sentence' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -858,5 +903,553 @@ Describe 'Test-SctSiteServerAdministrator' {
     It 'returns Investigate when the group is not returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'A check that breaks during a run' {
+    It 'is reported under its real name and area, not its function name' {
+        # Only the boot image read fails, as on the first live run.
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SMS_BootImagePackage') { throw 'Generic failure' } }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $row = @(Invoke-SctAssessment -SiteCode CON 3>$null) | Where-Object { $_.Id -eq 'SCT.SEC.002' }
+        $row.Status | Should -Be 'Investigate'
+        $row.Name | Should -Be 'Boot images have command support off'
+        $row.Area | Should -Be 'Security'
+        $row.Summary | Should -Match 'Generic failure'
+    }
+}
+
+# ---- Checks added in 0.12.0. The rows below copy the shapes a live 2603 site returned; names are Contoso. ----
+Describe 'Test-SctDiscoveryMethod with Heartbeat and Network Discovery' {
+    It 'reads Network Discovery from its own property and Heartbeat Discovery from the client configuration' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SCI_ClientConfig') {
+                return [pscustomobject]@{ ItemName = 'Client Properties'; Props = @([pscustomobject]@{ PropertyName = 'Enable Heartbeat DDR'; Value = 1; Value1 = 'REG_DWORD' }) }
+            }
+            [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'INACTIVE' }) }
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'Discovery Enabled'; Value = 0; Value1 = 'TRUE' }) }
+        }
+        $r = Test-SctDiscoveryMethod -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        ($r.Data | Where-Object Method -eq 'Network Discovery').Enabled | Should -Be $true
+        ($r.Data | Where-Object Method -eq 'Heartbeat Discovery').Enabled | Should -Be $true
+        ($r.Data | Where-Object Method -eq 'Active Directory System Discovery').Enabled | Should -Be $false
+        $r.Summary | Should -Match 'Heartbeat Discovery'
+    }
+    It 'leaves Heartbeat Discovery out when the client configuration is not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SCI_ClientConfig') { return }
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'Discovery Enabled'; Value = 0; Value1 = 'FALSE' }) }
+        }
+        $r = Test-SctDiscoveryMethod -SiteCode CON
+        @($r.Data | Where-Object Method -eq 'Heartbeat Discovery').Count | Should -Be 0
+        $r.Summary | Should -Match 'No discovery method is enabled'
+    }
+}
+
+Describe 'Test-SctClientCommunication' {
+    BeforeAll {
+        function New-CommRows([int] $State, [int] $MpSsl) {
+            @{
+                Component = [pscustomobject]@{ ComponentName = 'SMS_SITE_COMPONENT_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'IISSSLState'; Value = $State }) }
+                Roles     = @(
+                    [pscustomobject]@{ RoleName = 'SMS Management Point'; NetworkOSPath = '\\CM01.contoso.com'; Props = @([pscustomobject]@{ PropertyName = 'SslState'; Value = $MpSsl }) }
+                    [pscustomobject]@{ RoleName = 'SMS Distribution Point'; NetworkOSPath = '\\CM01.contoso.com'; Props = @([pscustomobject]@{ PropertyName = 'SslState'; Value = 0 }) }
+                )
+            }
+        }
+    }
+    AfterAll { Remove-Variable -Name SctTestRows -Scope Global -ErrorAction SilentlyContinue }
+    # A mock body cannot see the test's own variables, so the rows go through a global one.
+    It 'reads 1248 as Enhanced HTTP with the revocation list check on' {
+        $global:SctTestRows = New-CommRows 1248 0
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
+        $r = Test-SctClientCommunication -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Mode | Should -Be 'Enhanced HTTP'
+        $r.Data.ChecksCrl | Should -Be $true
+        $r.Data.UsesPkiCert | Should -Be $false
+        $r.Summary | Should -Match '0 of 2'
+    }
+    It 'reads 63 as HTTPS only and counts roles on HTTPS' {
+        $global:SctTestRows = New-CommRows 63 1
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
+        $r = Test-SctClientCommunication -SiteCode CON
+        $r.Data.Mode | Should -Be 'HTTPS only'
+        $r.Summary | Should -Match '1 of 2'
+        $r.Data.Roles[0].Server | Should -Be 'CM01.contoso.com'
+    }
+    It 'reads 224 as HTTP without Enhanced HTTP and says it is deprecated' {
+        $global:SctTestRows = New-CommRows 224 0
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
+        $r = Test-SctClientCommunication -SiteCode CON
+        $r.Data.Mode | Should -Be 'HTTP or HTTPS, without Enhanced HTTP'
+        $r.Summary | Should -Match 'deprecated'
+    }
+    It 'returns Investigate when the setting is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctClientCommunication -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctUpdateBasedClientInstall' {
+    It 'reports off for the value Disabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'SMSClientDeployment'; Value = 0; Value1 = 'Disabled' }) } }
+        $r = Test-SctUpdateBasedClientInstall -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $false
+    }
+    It 'reports on for any other value' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'SMSClientDeployment'; Value = 0; Value1 = 'Enabled' }) } }
+        $r = Test-SctUpdateBasedClientInstall -SiteCode CON
+        $r.Data.Enabled | Should -Be $true
+        $r.Summary | Should -Match 'Turn it off'
+    }
+    It 'returns Investigate when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctUpdateBasedClientInstall -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctDiscoveryAccount' {
+    It 'lists each account once across components' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; PropLists = @(
+                    [pscustomobject]@{ PropertyListName = 'AD Containers'; Values = @('LDAP://DC=contoso,DC=com', '0', '0') }
+                    [pscustomobject]@{ PropertyListName = 'AD Accounts:LDAP://DC=contoso,DC=com'; Values = @('CONTOSO\svc-discovery') }) }
+            [pscustomobject]@{ ComponentName = 'SMS_AD_USER_DISCOVERY_AGENT'; PropLists = @(
+                    [pscustomobject]@{ PropertyListName = 'AD Accounts:LDAP://DC=contoso,DC=com'; Values = @('CONTOSO\svc-discovery') }) }
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; PropLists = @() }
+        }
+        $r = Test-SctDiscoveryAccount -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 1
+        $r.Data.Accounts | Should -Be 'CONTOSO\svc-discovery'
+        @($r.Data.ByComponent).Count | Should -Be 2
+    }
+    It 'says so when no account is set' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; PropLists = @() } }
+        $r = Test-SctDiscoveryAccount -SiteCode CON
+        $r.Data.Count | Should -Be 0
+        $r.Summary | Should -Match 'computer account'
+    }
+}
+
+Describe 'Test-SctUpdatePointConnection' {
+    It 'reports SSL off and the Windows Internal Database' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ RoleName = 'SMS Software Update Point'; NetworkOSPath = '\\CM01.contoso.com'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'SSLWSUS'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'WSUSIISPort'; Value = 8530 }
+                    [pscustomobject]@{ PropertyName = 'WSUSIISSSLPort'; Value = 8531 }
+                    [pscustomobject]@{ PropertyName = 'UseProxy'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'DBServerName'; Value = 0; Value2 = 'CM01.contoso.com\MICROSOFT##WID' }) }
+        }
+        $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.WithSsl | Should -Be 0
+        $r.Data.OnInternalDatabase | Should -Be 1
+        $r.Data.Points[0].Port | Should -Be 8530
+        $r.Summary | Should -Match '0 of 1'
+    }
+    It 'reports SSL on and SQL Server' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ RoleName = 'SMS Software Update Point'; NetworkOSPath = '\\WSUS01.contoso.com'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'SSLWSUS'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'DBServerName'; Value = 0; Value2 = 'SQL01.contoso.com' }) }
+        }
+        $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Data.WithSsl | Should -Be 1
+        $r.Data.Points[0].Database | Should -Be 'SQL Server'
+    }
+    It 'returns Info with a count of 0 when there is no software update point' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctUpdatePointConnection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctCloudClientSetting' {
+    It 'reads the four switches' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ClientComponentName = 'Cloud'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'AllowCloudDP'; Value = 0 }
+                    [pscustomobject]@{ PropertyName = 'AutoAADJoin'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'AllowCMG'; Value = 1 }
+                    [pscustomobject]@{ PropertyName = 'AutoMDMEnrollment'; Value = 0 }) }
+        }
+        $r = Test-SctCloudClientSetting -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.RegisterWithEntra | Should -Be $true
+        $r.Data.AllowCloudGateway | Should -Be $true
+        $r.Data.AllowCloudContent | Should -Be $false
+        $r.Summary | Should -Match 'Microsoft Entra ID is on'
+    }
+    It 'returns Investigate when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCloudClientSetting -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctMaintenanceTask' {
+    It 'counts tasks and names the ones that are off' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ItemName = 'Delete Aged Discovery Data'; TaskName = 'Delete Aged Discovery Data'; Enabled = $true; DeleteOlderThan = 90; DaysOfWeek = 64 }
+            [pscustomobject]@{ ItemName = 'Delete Inactive Client Discovery Data'; TaskName = 'Delete Inactive Client Discovery Data'; Enabled = $false; DeleteOlderThan = 90; DaysOfWeek = 64 }
+            [pscustomobject]@{ ItemName = 'Backup SMS Site Server'; TaskName = ''; Enabled = $false; DeleteOlderThan = 0; DaysOfWeek = 127 }
+        }
+        $r = Test-SctMaintenanceTask -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 3
+        $r.Data.On | Should -Be 1
+        $r.Data.Off | Should -Contain 'Backup SMS Site Server'
+        $r.Summary | Should -Match '1 of 3'
+    }
+    It 'returns Investigate when no task is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctMaintenanceTask -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+# ---- Inventory and replacement checks added in 0.12.0 (Ids from the agreed check list). ----
+Describe 'Test-SctActiveDirectoryPublishing' {
+    It 'reports the forests and the client install properties' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SiteDefinition') {
+                return [pscustomobject]@{ SiteCode = 'CON'; PropLists = @([pscustomobject]@{ PropertyListName = 'Forest Publishing List'; Values = @('contoso.com') }) }
+            }
+            [pscustomobject]@{ ComponentName = 'SMS_CLIENT_CONFIG_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'Advanced Client Command Line'; Value = 0; Value1 = 'SMSSITECODE=CON' }) }
+        }
+        $r = Test-SctActiveDirectoryPublishing -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Published | Should -Be $true
+        $r.Data.Forests | Should -Be 'contoso.com'
+        $r.Data.ClientInstallProperties | Should -Be 'SMSSITECODE=CON'
+    }
+    It 'says so when the site does not publish' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SiteDefinition') { return [pscustomobject]@{ SiteCode = 'CON'; PropLists = @() } }
+        }
+        $r = Test-SctActiveDirectoryPublishing -SiteCode CON
+        $r.Data.Published | Should -Be $false
+        $r.Summary | Should -Match 'does not publish'
+    }
+    It 'returns Investigate when the site definition is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctActiveDirectoryPublishing -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctClientVersion' {
+    It 'counts clients per version, most common first' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ResourceId = 1; ClientVersion = '5.00.9128.1007' }
+            [pscustomobject]@{ ResourceId = 2; ClientVersion = '5.00.9146.1000' }
+            [pscustomobject]@{ ResourceId = 3; ClientVersion = '5.00.9146.1000' }
+        }
+        $r = Test-SctClientVersion -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Clients | Should -Be 3
+        $r.Data.VersionCount | Should -Be 2
+        $r.Data.Versions[0].Version | Should -Be '5.00.9146.1000'
+        $r.Data.Versions[0].Clients | Should -Be 2
+    }
+    It 'handles a site with no client' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctClientVersion -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Clients | Should -Be 0
+    }
+}
+
+Describe 'Test-SctHierarchy' {
+    It 'names the site types' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ SiteCode = 'CAS'; SiteName = 'Contoso central'; Type = 4; ReportingSiteCode = ''; Version = '5.00.9146.1000'; ServerName = 'CAS01.contoso.com' }
+            [pscustomobject]@{ SiteCode = 'CON'; SiteName = 'Contoso'; Type = 2; ReportingSiteCode = 'CAS'; Version = '5.00.9146.1000'; ServerName = 'CM01.contoso.com' }
+            [pscustomobject]@{ SiteCode = 'S01'; SiteName = 'Branch'; Type = 1; ReportingSiteCode = 'CON'; Version = '5.00.9146.1000'; ServerName = 'BR01.contoso.com' }
+        }
+        $r = Test-SctHierarchy -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 3
+        ($r.Data.Sites | Where-Object SiteCode -eq 'S01').Type | Should -Be 'Secondary site'
+        $r.Summary | Should -Match '1 central administration site'
+    }
+    It 'returns Investigate when no site is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctHierarchy -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctSiteSystemRole' {
+    It 'groups roles by server without regard to case' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ServerName = 'CM01.CONTOSO.COM'; RoleName = 'SMS Component Server'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Management Point'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'DP01.contoso.com'; RoleName = 'SMS Distribution Point'; SiteCode = 'CON' }
+        }
+        $r = Test-SctSiteSystemRole -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.ServerCount | Should -Be 2
+        $r.Data.RoleCount | Should -Be 3
+        @($r.Data.Servers[0].Roles).Count | Should -Be 2
+    }
+    It 'returns Investigate when nothing is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSiteSystemRole -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctProviderAndDatabase' {
+    It 'reads the servers, the database name and the service accounts' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SysResUse') {
+                return [pscustomobject]@{ RoleName = 'SMS SQL Server'; NetworkOSPath = '\\SQL01.contoso.com'
+                    Props = @(
+                        [pscustomobject]@{ PropertyName = 'SQL Server Service Logon Account'; Value = 0; Value2 = 'CONTOSO\svc-sql' }
+                        [pscustomobject]@{ PropertyName = 'SQL Server Agent Service Logon Account'; Value = 0; Value2 = 'CONTOSO\svc-sql' })
+                    PropLists = @([pscustomobject]@{ PropertyListName = 'Databases'; Values = @('SMS Database', 'SQL01.contoso.com', 'CM_CON') }) }
+            }
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Provider'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'SQL01.contoso.com'; RoleName = 'SMS SQL Server'; SiteCode = 'CON' }
+        }
+        $r = Test-SctProviderAndDatabase -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Providers | Should -Be 'cm01.contoso.com'
+        $r.Data.DatabaseServers | Should -Be 'sql01.contoso.com'
+        $r.Data.DatabaseName | Should -Be 'CM_CON'
+        $r.Data.SqlServiceAccounts | Should -Be 'CONTOSO\svc-sql'
+    }
+    It 'returns Investigate when neither role is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctProviderAndDatabase -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctCollection' {
+    It 'keeps built-in collections apart and adds up maintenance windows' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'SMS00001'; Name = 'All Systems'; CollectionType = 2; IsBuiltIn = $true; ServiceWindowsCount = 0; MemberCount = 10 }
+            [pscustomobject]@{ CollectionID = 'CON00010'; Name = 'Servers patch group A'; CollectionType = 2; IsBuiltIn = $false; ServiceWindowsCount = 2; MemberCount = 40 }
+            [pscustomobject]@{ CollectionID = 'CON00011'; Name = 'Pilot users'; CollectionType = 1; IsBuiltIn = $false; ServiceWindowsCount = 0; MemberCount = 0 }
+        }
+        $r = Test-SctCollection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.BuiltIn | Should -Be 1
+        $r.Data.DeviceCollections | Should -Be 1
+        $r.Data.UserCollections | Should -Be 1
+        $r.Data.EmptyCollections | Should -Be 1
+        $r.Data.WithMaintenanceWindows | Should -Be 1
+        $r.Data.MaintenanceWindows | Should -Be 2
+    }
+    It 'works for a site with only built-in collections' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'SMS00001'; Name = 'All Systems'; CollectionType = 2; IsBuiltIn = $true; ServiceWindowsCount = 0; MemberCount = 10 }
+        }
+        $r = Test-SctCollection -SiteCode CON
+        $r.Data.MaintenanceWindows | Should -Be 0
+        $r.Summary | Should -Match '0 collection\(s\) of your own'
+    }
+    It 'returns Investigate when no collection is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCollection -SiteCode CON).Status | Should -Be 'Investigate'
+    }
+}
+
+Describe 'Test-SctClientSetting' {
+    It 'counts custom settings and those deployed' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ SettingsID = 1; Name = 'Servers'; Type = 1; Priority = 2; Enabled = $true; AssignmentCount = 1 }
+            [pscustomobject]@{ SettingsID = 2; Name = 'Kiosk users'; Type = 2; Priority = 1; Enabled = $true; AssignmentCount = 0 }
+        }
+        $r = Test-SctClientSetting -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Deployed | Should -Be 1
+        $r.Data.Settings[0].Kind | Should -Be 'User'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctClientSetting -SiteCode CON).Summary | Should -Match 'No custom client settings'
+    }
+}
+
+Describe 'Test-SctConfigurationBaseline' {
+    It 'counts baselines and those deployed' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CI_ID = 1; LocalizedDisplayName = 'Server hardening'; IsAssigned = $true; IsEnabled = $true; AssignedCount = 1 }
+            [pscustomobject]@{ CI_ID = 2; LocalizedDisplayName = 'Old test'; IsAssigned = $false; IsEnabled = $true; AssignedCount = 0 }
+        }
+        $r = Test-SctConfigurationBaseline -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Deployed | Should -Be 1
+        $r.Data.DeployedNames | Should -Be 'Server hardening'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctConfigurationBaseline -SiteCode CON).Data.Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctOsDeploymentContent' {
+    It 'counts each kind and the boot images made by setup' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_BootImagePackage') {
+                [pscustomobject]@{ PackageID = 'CON00002'; DefaultImage = $true }
+                [pscustomobject]@{ PackageID = 'CON00003'; DefaultImage = $true }
+                [pscustomobject]@{ PackageID = 'CON00020'; DefaultImage = $false }
+            }
+            elseif ($Query -match 'SMS_DriverPackage') { [pscustomobject]@{ PackageID = 'CON00030' } }
+        }
+        $r = Test-SctOsDeploymentContent -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.BootImages | Should -Be 3
+        $r.Data.BootImagesMadeBySetup | Should -Be 2
+        $r.Data.OperatingSystemImages | Should -Be 0
+        $r.Data.DriverPackages | Should -Be 1
+    }
+}
+
+Describe 'Test-SctEntraConnection' {
+    It 'reports nothing connected' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctEntraConnection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Summary | Should -Match 'No Microsoft Entra tenant'
+    }
+    It 'counts tenants, app registrations and expired secrets' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_AAD_Tenant_Ex') { [pscustomobject]@{ ID = 1 } }
+            elseif ($Query -match 'SMS_AAD_Application_Ex') {
+                [pscustomobject]@{ ID = 1; IsClientApp = $false; SecretKeyExpiry = [datetime]'2026-01-01' }
+                [pscustomobject]@{ ID = 2; IsClientApp = $true; SecretKeyExpiry = $null }
+            }
+            elseif ($Query -match 'SMS_Azure_CloudService') { [pscustomobject]@{ ID = 1; ServiceType = 2 } }
+        }
+        $r = Test-SctEntraConnection -SiteCode CON -AsOf ([datetime]'2026-12-07')
+        $r.Data.Tenants | Should -Be 1
+        $r.Data.AppRegistrations | Should -Be 2
+        $r.Data.ExpiredSecrets | Should -Be 1
+        $r.Data.CloudServices | Should -Be 1
+    }
+}
+
+Describe 'Test-SctDistributionPoint' {
+    It 'counts PXE, pull and internet-facing distribution points and leaves the PXE password out' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ServerName = 'DP01.CONTOSO.COM'; IsPXE = $true; SupportUnknownMachines = $true; IsPullDP = $false; IsPeerDP = $false; InternetFacing = $false; PXEPassword = 'not-for-the-result' }
+            [pscustomobject]@{ ServerName = 'dp02.contoso.com'; IsPXE = $false; SupportUnknownMachines = $false; IsPullDP = $true; IsPeerDP = $false; InternetFacing = $true; PXEPassword = '' }
+        }
+        $r = Test-SctDistributionPoint -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Pxe | Should -Be 1
+        $r.Data.AnswersUnknownComputers | Should -Be 1
+        $r.Data.PullDistributionPoints | Should -Be 1
+        $r.Data.InternetFacing | Should -Be 1
+        $r.Data.Points[0].Server | Should -Be 'dp01.contoso.com'
+        ($r | ConvertTo-Json -Depth 6) | Should -Not -Match 'not-for-the-result'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctDistributionPoint -SiteCode CON).Data.Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctThirdPartyUpdateCatalog' {
+    It 'reports the setting and the number of catalogs' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_ISVCatalogs') { [pscustomobject]@{ Name = 'A' }; [pscustomobject]@{ Name = 'B' } }
+            else { [pscustomobject]@{ ComponentName = 'SMS_WSUS_SYNC_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'EnableThirdPartyUpdates'; Value = 1 }) } }
+        }
+        $r = Test-SctThirdPartyUpdateCatalog -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $true
+        $r.Data.CatalogsListed | Should -Be 2
+    }
+    It 'still reports the setting when the catalog list cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_ISVCatalogs') { throw 'Generic failure' }
+            [pscustomobject]@{ ComponentName = 'SMS_WSUS_SYNC_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'EnableThirdPartyUpdates'; Value = 0 }) }
+        }
+        $r = Test-SctThirdPartyUpdateCatalog -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $false
+        $r.Summary | Should -Match 'could not be read'
+    }
+    It 'says so when the setting is not found' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctThirdPartyUpdateCatalog -SiteCode CON).Summary | Should -Match 'was not found'
+    }
+}
+
+Describe 'Test-SctAntimalwarePolicy' {
+    It 'counts custom policies and sees the Endpoint Protection point' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SystemResourceList') { [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Endpoint Protection Point' } }
+            else {
+                [pscustomobject]@{ SettingsID = 1; Name = 'Servers'; Priority = 1; AssignmentCount = 2 }
+                [pscustomobject]@{ SettingsID = 2; Name = 'Unused'; Priority = 2; AssignmentCount = 0 }
+            }
+        }
+        $r = Test-SctAntimalwarePolicy -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.EndpointProtectionPoint | Should -Be $true
+        $r.Data.CustomPolicies | Should -Be 2
+        $r.Data.Deployed | Should -Be 1
+    }
+    It 'reports a site without Endpoint Protection' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctAntimalwarePolicy -SiteCode CON
+        $r.Data.EndpointProtectionPoint | Should -Be $false
+        $r.Summary | Should -Match 'no Endpoint Protection point'
+    }
+}
+
+Describe 'Export-SctCombinedReport' {
+    BeforeAll {
+        $script:combinedDir = Join-Path $TestDrive 'combined'
+        [void](New-Item -ItemType Directory -Path $script:combinedDir -Force)
+        $siteRows = @(
+            [pscustomobject]@{ Id = 'SCT.JOIN.001'; Name = 'Device join state'; Area = 'Identity'; Priority = 'High'; Status = 'Info'; Summary = '40 hybrid joined, 10 <AD only>'; SiteCode = 'CON'; Source = ''; DataSource = 'Undocumented'; Verified = $false; VerifiedOn = $null; Data = $null; CheckedAt = (Get-Date) }
+            [pscustomobject]@{ Id = 'SCT.SITE.002'; Name = 'Site backup task is enabled'; Area = 'Site'; Priority = 'High'; Status = 'Warning'; Summary = 'The site backup task is off.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Verified = $false; VerifiedOn = $null; Data = $null; CheckedAt = (Get-Date) }
+        )
+        $siteRows | Export-SctResult -Path (Join-Path $script:combinedDir 'site.json') | Out-Null
+        $packRows = @(
+            [pscustomobject]@{ Id = 'MP.CMMIG.3001'; Title = 'Windows devices by join type.'; Result = 'Passed'; Severity = 'Info'; Detail = "**Hybrid joined**: 40`nEntra joined: 5" }
+            [pscustomobject]@{ Id = 'MP.CMMIG.4004'; Title = 'A Windows update ring is assigned.'; Result = 'Failed'; Severity = 'High'; Detail = 'No update ring is assigned.' }
+        )
+        [System.IO.File]::WriteAllText((Join-Path $script:combinedDir 'pack.json'), ($packRows | ConvertTo-Json -Depth 5))
+        $script:combinedFile = Export-SctCombinedReport -SiteResultPath (Join-Path $script:combinedDir 'site.json') -PackResultPath (Join-Path $script:combinedDir 'pack.json') -Path (Join-Path $script:combinedDir 'combined.html') -Title 'Contoso combined'
+        $script:combinedHtml = Get-Content -LiteralPath $script:combinedFile.FullName -Raw
+    }
+    It 'writes one page with the three parts' {
+        $script:combinedHtml | Should -Match '<h2>Side by side</h2>'
+        $script:combinedHtml | Should -Match 'Configuration Manager site: all 2 checks'
+        $script:combinedHtml | Should -Match 'Microsoft 365: all 2 tests'
+    }
+    It 'puts a site check beside its pack test' {
+        $script:combinedHtml | Should -Match '(?s)Device join state</strong>.*?SCT\.JOIN\.001.*?MP\.CMMIG\.3001'
+    }
+    It 'says so when one side of a pair is not in the run' {
+        $script:combinedHtml | Should -Match 'SCT\.COMGMT\.002: not in this run'
+        $script:combinedHtml | Should -Match 'MP\.CMMIG\.2002: not in this run'
+    }
+    It 'keeps each side''s own status words' {
+        $script:combinedHtml | Should -Match 'class="Warning">Warning: 1<'
+        $script:combinedHtml | Should -Match 'class="Failed">Failed: 1<'
+    }
+    It 'encodes text from the runs and shows pack details as plain text' {
+        $script:combinedHtml | Should -Match '&lt;AD only&gt;'
+        $script:combinedHtml | Should -Not -Match '\*\*Hybrid joined\*\*'
+        $script:combinedHtml | Should -Match 'Hybrid joined: 40<br>Entra joined: 5'
+    }
+    It 'has a row in the pair table for every topic, with Ids on both sides' {
+        InModuleScope SccmToolkit {
+            @($script:SctPairTable).Count | Should -BeGreaterThan 5
+            @($script:SctPairTable | Where-Object { @($_.SiteIds).Count -eq 0 -or @($_.PackIds).Count -eq 0 }).Count | Should -Be 0
+        }
     }
 }

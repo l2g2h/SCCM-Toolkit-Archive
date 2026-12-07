@@ -8,7 +8,7 @@ How to read an entry:
 - **Decides**: how the status is chosen. Status words are explained in [02-using.md](02-using.md#what-the-status-words-mean).
 - **Why**: why the answer matters for a move to co-management or to Intune only.
 - **Data source**: `Documented` means Microsoft documents the class and properties. `Undocumented` means the check reads site settings Microsoft does not document, so its names came from general knowledge of the product or from what community tools read.
-- **Verified on a live site**: as of 2026-12-04, **no check has been run against a live site**. Every entry says "No" until someone compares it with the console. See [07-status-and-roadmap.md](07-status-and-roadmap.md).
+- **Verified on a live site**: "Yes, on <version>" means the check's result was compared with the Configuration Manager console on a live site of that version and matched. As of 2026-12-07 four checks are verified (SCT.OPS.001, SCT.CLOUD.004, SCT.CLIENT.001 and SCT.CLIENT.003, on 2603); the rest ran on a live site without error but have not been compared with the console. See [07-status-and-roadmap.md](07-status-and-roadmap.md).
 
 ## Summary
 
@@ -47,6 +47,25 @@ How to read an entry:
 | SCT.OPS.005 | Content is distributed without errors | Site operations | Medium | Documented | `Test-SctContentDistribution` |
 | SCT.SRV.001 | Site server disks have free space | Site server | Medium | Documented | `Test-SctSiteServerDisk` |
 | SCT.SRV.002 | Local administrators of the site server | Site server | Medium | Documented | `Test-SctSiteServerAdministrator` |
+| SCT.CLOUD.004 | Client communication uses HTTPS or Enhanced HTTP | Cloud attach | High | Undocumented | `Test-SctClientCommunication` |
+| SCT.CLIENT.004 | Software update-based client installation | Client deployment | High | Undocumented | `Test-SctUpdateBasedClientInstall` |
+| SCT.ACCT.002 | Active Directory discovery accounts | Accounts | Medium | Undocumented | `Test-SctDiscoveryAccount` |
+| SCT.SUP.003 | Software update points use SSL to WSUS | Software updates | Medium | Undocumented | `Test-SctUpdatePointConnection` |
+| SCT.JOIN.002 | Cloud services in the default client settings | Identity | Medium | Undocumented | `Test-SctCloudClientSetting` |
+| SCT.SITE.003 | Site maintenance tasks | Site | Low | Documented | `Test-SctMaintenanceTask` |
+| SCT.CLIENT.005 | Site and client install properties published to AD DS | Client deployment | Medium | Undocumented | `Test-SctActiveDirectoryPublishing` |
+| SCT.CLIENT.007 | Client versions in use | Client deployment | Low | Documented | `Test-SctClientVersion` |
+| SCT.INV.001 | Sites in the hierarchy | Site inventory | Medium | Documented | `Test-SctHierarchy` |
+| SCT.INV.002 | Site systems and their roles | Site inventory | Medium | Documented | `Test-SctSiteSystemRole` |
+| SCT.INV.005 | SMS Providers and site database server | Site inventory | Medium | Undocumented | `Test-SctProviderAndDatabase` |
+| SCT.REPL.007 | Collections and maintenance windows | Content to replace | Medium | Documented | `Test-SctCollection` |
+| SCT.REPL.008 | Custom client settings | Content to replace | Medium | Documented | `Test-SctClientSetting` |
+| SCT.REPL.004 | Configuration baselines to replace | Content to replace | Medium | Documented | `Test-SctConfigurationBaseline` |
+| SCT.REPL.011 | Boot images, operating system images and driver packages | Content to replace | Low | Documented | `Test-SctOsDeploymentContent` |
+| SCT.CLOUD.003 | Microsoft Entra tenants and app registrations connected to the site | Cloud attach | Medium | Undocumented | `Test-SctEntraConnection` |
+| SCT.INV.003 | Distribution points and PXE | Site inventory | Medium | Documented | `Test-SctDistributionPoint` |
+| SCT.REPL.006 | Third-party software update catalogs | Content to replace | Medium | Undocumented | `Test-SctThirdPartyUpdateCatalog` |
+| SCT.REPL.009 | Endpoint Protection and antimalware policies | Content to replace | Medium | Documented | `Test-SctAntimalwarePolicy` |
 
 ## SCT.SITE.001 Site version is in support
 
@@ -136,19 +155,19 @@ Reports whether the site has cloud management gateway connection points.
 
 ## SCT.CLIENT.001 Automatic client push is off
 
-`Test-SctClientPush` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: No
+`Test-SctClientPush` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: Yes, on 2603
 
 Reports whether automatic site-wide client push is on and whether it may fall back to NTLM.
 
-- **Reads**: SMS_SCI_SCProperty for item type SMS_DISCOVERY_DATA_MANAGER: property SETTINGS (Value1 = Active means automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = Kerberos only; anything else allows NTLM fallback).
+- **Reads**: SMS_SCI_SCProperty for item type SMS_DISCOVERY_DATA_MANAGER: property SETTINGS (Value1 = Active means automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = NTLM fallback allowed; 2 = not allowed; any other value = unknown).
 - **Decides**: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Investigate when the setting is not found.
 - **Why**: automatic push reinstalls clients you remove during a cutover, and push with NTLM fallback is a known way to capture and relay the push account's credentials.
-- **Note**: NOT VERIFIED: both property names and the value 3 are not documented by Microsoft.
+- **Note**: VERIFIED on 2603: Active and the value 2 were compared with the console (automatic push ticked, NTLM fallback not ticked) and matched. Until 0.12.0 the check read the value the wrong way round and reported fallback as allowed on that site. The value 3 (fallback allowed) was not seen on a live site; it is taken from what community tools read. Neither property is documented by Microsoft.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation
 
 ## SCT.CLIENT.003 Client push installation accounts
 
-`Test-SctClientPushAccount` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: No
+`Test-SctClientPushAccount` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: Yes, on 2603
 
 Lists the client push installation accounts configured at the site.
 
@@ -177,10 +196,10 @@ Reports whether network access accounts are configured at the site.
 
 Lists which Active Directory and network discovery methods are enabled.
 
-- **Reads**: SMS_SCI_Component rows whose name contains DISCOVERY; for each known method, property SETTINGS (Value1 = ACTIVE means enabled). Known methods: System, User, Group and Forest discovery, Network Discovery.
+- **Reads**: SMS_SCI_Component rows whose name contains DISCOVERY; for System, User, Group and Forest discovery, property SETTINGS (Value1 = ACTIVE means enabled); for Network Discovery, property "Discovery Enabled" (Value1 = TRUE means enabled). Heartbeat Discovery is read from SMS_SCI_ClientConfig, item "Client Properties", property "Enable Heartbeat DDR" (Value = 1 means enabled).
 - **Decides**: always Info, listing the enabled methods. Investigate when no discovery component is found.
 - **Why**: discovery keeps creating device records from Active Directory. It has to be off before decommission and it shows how much the site still depends on AD DS.
-- **Note**: NOT VERIFIED: the setting name and value. Heartbeat Discovery is not covered (its setting name is unknown).
+- **Note**: NOT VERIFIED against the console. All setting names and values were seen on a live 2603 site (0.12.0); before that, Network Discovery was read from the wrong property and Heartbeat Discovery was not covered. Heartbeat Discovery is how clients report that they are alive; it is expected to be on while clients exist.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery
 
 ## SCT.CLIENT.002 Inactive clients are within the limit
@@ -244,7 +263,7 @@ Counts task sequences, and how many deploy an operating system.
 
 ## SCT.OPS.001 Site components are healthy
 
-`Test-SctComponentStatus` | Area: Site operations | Priority: Medium | Data source: Documented | Verified on a live site: No
+`Test-SctComponentStatus` | Area: Site operations | Priority: Medium | Data source: Documented | Verified on a live site: Yes, on 2603
 
 Reports site components that are in a warning or critical state since midnight.
 
@@ -445,3 +464,231 @@ Lists the members of the local Administrators group on the site server.
 - **Why**: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. Idea from Misconfiguration Manager; no code copied.
 - **Note**: Members of nested groups are not expanded. Data holds account names; keep results out of public places.
 - **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser
+
+## SCT.CLOUD.004 Client communication uses HTTPS or Enhanced HTTP
+
+`Test-SctClientCommunication` | Area: Cloud attach | Priority: High | Data source: Undocumented | Verified on a live site: Yes, on 2603
+
+Reports how clients are allowed to talk to the site: HTTPS only, Enhanced HTTP, or plain HTTP.
+
+- **Reads**: SMS_SCI_Component, component SMS_SITE_COMPONENT_MANAGER, property IISSSLState (a number made of flags), and SMS_SCI_SysResUse rows for management points and distribution points, property SslState. The flags are read as: 1024 = Enhanced HTTP (the site makes its own certificates for HTTP site systems); 64 or 128 = HTTP connections are allowed; 32 = clients check the certificate revocation list; 256 = clients use a PKI certificate when they have one. No HTTP flag and no 1024 = HTTPS only.
+- **Decides**: always Info. Investigate when the component or the property is missing.
+- **Why**: Microsoft has deprecated plain HTTP client communication. A site on HTTP without Enhanced HTTP should be moved before any other project work, and cloud management gateway and co-management features depend on HTTPS or Enhanced HTTP.
+- **Note**: VERIFIED on 2603 for one value: 1248 was compared with the console (HTTPS or EHTTP, revocation list check on, PKI client certificate off) and matched. The meaning of each flag is not documented by Microsoft and is worked out from the values that sites show, so other values (HTTPS only, plain HTTP on older versions) are still unproven. The 2603 console no longer offers plain HTTP at all. The verdict (when is this a Warning or a Fail) is an open decision for the maintainer.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http
+
+## SCT.CLIENT.004 Software update-based client installation
+
+`Test-SctUpdateBasedClientInstall` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: No
+
+Reports whether the site publishes the client to WSUS (software update-based client installation).
+
+- **Reads**: SMS_SCI_Component, component SMS_WSUS_CONFIGURATION_MANAGER, property SMSClientDeployment (Value1 = Disabled when off).
+- **Decides**: always Info. Investigate when the component or the property is missing.
+- **Why**: with this on, every domain computer that scans against the software update point installs or reinstalls the client by itself. It has to be off before clients are removed, or removed clients come back.
+- **Note**: NOT VERIFIED against the console. The property name and the value Disabled were seen on a live 2603 site where the setting is off; the value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
+
+## SCT.ACCT.002 Active Directory discovery accounts
+
+`Test-SctDiscoveryAccount` | Area: Accounts | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Lists the accounts that Active Directory discovery methods run as.
+
+- **Reads**: SMS_SCI_Component rows whose name contains DISCOVERY; their property lists whose name starts with "AD Accounts:" (one list per search location; the values are the accounts).
+- **Decides**: always Info, listing the accounts. An empty list means discovery runs as the site server's computer account.
+- **Why**: each of these is an Active Directory account the site depends on. They are part of what has to be found and retired when the site is decommissioned, and they are often over-privileged.
+- **Note**: NOT VERIFIED against the console. The list name was seen on a live 2603 site. The result holds account names: keep saved results out of public places. The verdict (Warning when accounts exist, as for the network access account?) is an open decision for the maintainer.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts
+
+## SCT.SUP.003 Software update points use SSL to WSUS
+
+`Test-SctUpdatePointConnection` | Area: Software updates | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports how each software update point connects to WSUS: ports, SSL, and the WSUS database.
+
+- **Reads**: SMS_SCI_SysResUse rows with RoleName "SMS Software Update Point"; properties SSLWSUS (1 = WSUS requires SSL), WSUSIISPort, WSUSIISSSLPort, UseProxy, and DBServerName (Value2; a name that ends in MICROSOFT##WID means the Windows Internal Database).
+- **Decides**: always Info, one entry per software update point. Info with a count of 0 when there is none.
+- **Why**: WSUS without SSL lets a device on the network tamper with update metadata; it is a known attack path against Configuration Manager. The database type matters for WSUS maintenance while the site still runs.
+- **Note**: NOT VERIFIED against the console. Property names and values were seen on a live 2603 site with SSL off. The verdict (Warning when SSL is off?) is an open decision for the maintainer.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl
+
+## SCT.JOIN.002 Cloud services in the default client settings
+
+`Test-SctCloudClientSetting` | Area: Identity | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports the cloud settings in the default client settings: Entra registration, cloud gateway, cloud content.
+
+- **Reads**: SMS_SCI_ClientComp, client component "Cloud"; properties AutoAADJoin (automatically register new domain-joined Windows devices with Microsoft Entra ID), AllowCMG (clients may use a cloud management gateway), AllowCloudDP (clients may use cloud distribution points), AutoMDMEnrollment.
+- **Decides**: always Info. Investigate when the component is missing.
+- **Why**: Entra registration by the client is one of the ways devices become hybrid joined, which co-management needs. These are the defaults only: custom client settings deployed to collections can override them and are not read by this check.
+- **Note**: NOT VERIFIED against the console. Property names were seen on a live 2603 site; which console tick box each one stands for is taken from its name. Custom client settings are not covered.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings#cloud-services
+
+## SCT.SITE.003 Site maintenance tasks
+
+`Test-SctMaintenanceTask` | Area: Site | Priority: Low | Data source: Documented | Verified on a live site: No
+
+Lists the site maintenance tasks and which of them are off.
+
+- **Reads**: SMS_SCI_SQLTask for the site: TaskName, Enabled, DeleteOlderThan, DaysOfWeek.
+- **Decides**: always Info, with the number of tasks that are on and the names of those that are off. Investigate when no task is returned.
+- **Why**: the clean-up tasks decide how many stale device records the site keeps. Tasks that are off (for example the ones that delete inactive or obsolete client records) explain inflated client counts, which matter when the same devices are counted for a migration.
+- **Note**: NOT VERIFIED against the console. A live 2603 site returned 48 tasks. The backup task has its own check, SCT.SITE.002. Which tasks should be on is an open decision for the maintainer; several are off by default.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/manage/reference-for-maintenance-tasks
+
+## SCT.CLIENT.005 Site and client install properties published to AD DS
+
+`Test-SctActiveDirectoryPublishing` | Area: Client deployment | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports whether the site publishes itself to Active Directory, and the client install properties it publishes.
+
+- **Reads**: SMS_SCI_SiteDefinition for the site, property list "Forest Publishing List" (the forests the site publishes to); and SMS_SCI_Component, component SMS_CLIENT_CONFIG_MANAGER, property "Advanced Client Command Line" (Value1: the client install properties).
+- **Decides**: always Info. Investigate when the site definition is not returned.
+- **Why**: a site published to Active Directory is found by any client setup that runs without properties, which then assigns the device to the site again. The published records (System Management container) are also something to remove from AD DS when the site is retired.
+- **Note**: NOT VERIFIED against the console. Both names were seen on a live 2603 site that publishes to one forest. The result holds forest names: keep saved results out of public places.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties-published-to-active-directory-domain-services
+
+## SCT.CLIENT.007 Client versions in use
+
+`Test-SctClientVersion` | Area: Client deployment | Priority: Low | Data source: Documented | Verified on a live site: No
+
+Counts clients by client version.
+
+- **Reads**: SMS_R_System where Client = 1: ClientVersion.
+- **Decides**: always Info, with a count per version, most common first.
+- **Why**: shows how current the installed clients are before they are removed or co-managed. Many versions, or versions far behind the site, usually mean client upgrades are not reaching devices.
+- **Note**: NOT VERIFIED against the console. The property was seen on a live 2603 site. Reads one row per client, so it takes longer on a large site. No judgement is made on which versions are too old.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/manage/upgrade/upgrade-clients-for-windows-computers
+
+## SCT.INV.001 Sites in the hierarchy
+
+`Test-SctHierarchy` | Area: Site inventory | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Lists the sites in the hierarchy: central administration site, primary sites and secondary sites.
+
+- **Reads**: SMS_Site: SiteCode, SiteName, Type (1 = secondary, 2 = primary, 4 = central administration site), ReportingSiteCode, Version, ServerName.
+- **Decides**: always Info. Investigate when no site is returned.
+- **Why**: the hierarchy sets the removal order (secondary sites first, then primary sites, then the central administration site) and how many servers the project covers.
+- **Note**: NOT VERIFIED against the console. Seen on a live 2603 site with one primary site only; a hierarchy with a central administration site or secondary sites has not been read. The result holds server names.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/install/uninstall-sites-and-hierarchies
+
+## SCT.INV.002 Site systems and their roles
+
+`Test-SctSiteSystemRole` | Area: Site inventory | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Lists every site system server and the roles it holds.
+
+- **Reads**: SMS_SystemResourceList: ServerName, RoleName, SiteCode.
+- **Decides**: always Info, one entry per server with its roles. Investigate when nothing is returned.
+- **Why**: this is the list of servers and roles to remove at decommission, and it shows which features are in use (reporting, state migration, endpoint protection, cloud connection points).
+- **Note**: NOT VERIFIED against the console. A live 2603 site returned ten roles on one server. Role names are shown as the site stores them ("SMS Management Point"), which is not always the console's wording. The result holds server names: keep saved results out of public places.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/install/uninstall-sites-and-hierarchies
+
+## SCT.INV.005 SMS Providers and site database server
+
+`Test-SctProviderAndDatabase` | Area: Site inventory | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Lists the SMS Provider servers and the site database server.
+
+- **Reads**: SMS_SystemResourceList rows with RoleName "SMS Provider" and "SMS SQL Server" (the servers); and SMS_SCI_SysResUse for "SMS SQL Server": property list "Databases" (the database name) and properties "SQL Server Service Logon Account" and "SQL Server Agent Service Logon Account" (Value2).
+- **Decides**: always Info. Investigate when neither role is returned.
+- **Why**: these are the servers this toolkit connects to and the ones to clean up last. The SQL Server service accounts are accounts the site depends on, to find and retire with it.
+- **Note**: NOT VERIFIED against the console. All names were seen on a live 2603 site. The result holds server and account names: keep saved results out of public places.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-the-sms-provider
+
+## SCT.REPL.007 Collections and maintenance windows
+
+`Test-SctCollection` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts collections by kind and how many carry maintenance windows.
+
+- **Reads**: SMS_Collection: CollectionID, CollectionType (1 = user, 2 = device), IsBuiltIn, ServiceWindowsCount, MemberCount.
+- **Decides**: always Info. Investigate when no collection is returned.
+- **Why**: collections that target deployments become Microsoft Entra groups, and maintenance windows have no one-to-one equivalent in Intune, so each needs a decision. Built-in collections are counted apart because they are not work.
+- **Note**: NOT VERIFIED against the console. All five properties were returned by a query on a live 2603 site that has only the ten built-in collections. Query rules are not read (the rules are a lazy property and would need one read per collection).
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/use-maintenance-windows
+
+## SCT.REPL.008 Custom client settings
+
+`Test-SctClientSetting` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts the custom client settings and how many are deployed.
+
+- **Reads**: SMS_ClientSettings: Name, Type (1 = device, 2 = user), Priority, Enabled, AssignmentCount. The default client settings are not a row of this class.
+- **Decides**: always Info, with a count of 0 when there are none.
+- **Why**: every custom client setting is a decision someone made for a group of devices. Each one needs an owner in Intune or a decision to drop it.
+- **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site, but that site has no custom client settings, so no row has been seen. What each setting contains is not read.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-settings
+
+## SCT.REPL.004 Configuration baselines to replace
+
+`Test-SctConfigurationBaseline` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts configuration baselines and how many are deployed.
+
+- **Reads**: SMS_ConfigurationBaselineInfo: LocalizedDisplayName, IsAssigned, IsEnabled, AssignedCount.
+- **Decides**: always Info, with a count of 0 when there are none.
+- **Why**: baselines that are deployed keep checking, and some keep changing, settings on devices. Each needs an Intune compliance policy, configuration profile or remediation, or a decision to drop it.
+- **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site, but that site has no baseline, so no row has been seen. Whether a deployment remediates is on the deployment, not on the baseline, and is not read yet.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/compliance/deploy-use/create-configuration-baselines
+
+## SCT.REPL.011 Boot images, operating system images and driver packages
+
+`Test-SctOsDeploymentContent` | Area: Content to replace | Priority: Low | Data source: Documented | Verified on a live site: No
+
+Counts boot images, operating system images and driver packages.
+
+- **Reads**: SMS_BootImagePackage, SMS_ImagePackage, SMS_OperatingSystemInstallPackage and SMS_DriverPackage (whole objects: naming properties fails on SMS_BootImagePackage).
+- **Decides**: always Info with the four counts. The two boot images Configuration Manager creates at setup are shown apart.
+- **Why**: none of these carry over. They go away with operating system deployment and are listed so the size of what is being retired is on record.
+- **Note**: NOT VERIFIED against the console. Boot images were read on a live 2603 site (two, both created at setup); that site has no operating system image, upgrade package or driver package, so those three reads returned no row there. A setup boot image is recognised by DefaultImage being true.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images
+
+## SCT.CLOUD.003 Microsoft Entra tenants and app registrations connected to the site
+
+`Test-SctEntraConnection` | Area: Cloud attach | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Counts the Microsoft Entra tenants, app registrations and cloud services connected to the site.
+
+- **Reads**: SMS_AAD_Tenant_Ex (ID), SMS_AAD_Application_Ex (ID, IsClientApp, SecretKeyExpiry) and SMS_Azure_CloudService (ID, ServiceType). No tenant Id, application Id or secret is read.
+- **Decides**: always Info with the three counts and the number of app registrations whose secret has expired.
+- **Why**: app registrations and their secrets stay behind in the tenant after the site is gone, and tenant connections have to be removed in order. An expired secret also means a cloud feature has already stopped.
+- **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site with no tenant connected, so no row has been seen; it needs a site with a tenant. What the ServiceType numbers stand for is not known.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/azure-services-wizard
+
+## SCT.INV.003 Distribution points and PXE
+
+`Test-SctDistributionPoint` | Area: Site inventory | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts distribution points and how many are PXE-enabled, pull or internet-facing.
+
+- **Reads**: SMS_DistributionPointInfo (whole objects): ServerName, IsPXE, SupportUnknownMachines, IsPullDP, IsPeerDP, InternetFacing. The PXE password that the class also carries is never put in the result.
+- **Decides**: always Info. A count of 0 when the site has no distribution point.
+- **Why**: distribution points and PXE have no equivalent in Intune; every one is a server to retire and, where PXE is on, a build process to replace. PXE that answers unknown computers is also a security point (see SCT.SEC.001 for the password).
+- **Note**: NOT VERIFIED. The class and its property names were read from a live 2603 site, but no row of it has been seen (the snapshot tool failed to count it). Content size is not read yet. The result holds server names.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_distributionpointinfo-server-wmi-class
+
+## SCT.REPL.006 Third-party software update catalogs
+
+`Test-SctThirdPartyUpdateCatalog` | Area: Content to replace | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports whether third-party software update catalogs are in use.
+
+- **Reads**: SMS_SCI_Component, component SMS_WSUS_SYNC_MANAGER, property EnableThirdPartyUpdates (1 = the site is set up for third-party updates); and SMS_ISVCatalogs (the number of catalogs known to the site, including the partner catalogs Configuration Manager lists by default).
+- **Decides**: always Info.
+- **Why**: third-party updates published through the site stop when the site goes. They need a replacement product, and devices that trusted the site's signing certificate keep that trust until it is removed.
+- **Note**: NOT VERIFIED. The property was seen (value 0) on a live 2603 site; the catalog class exists there but its rows and properties have not been seen, so the check only counts rows and cannot yet tell a subscribed catalog from a listed one. A read of the catalog class that fails is reported in the summary, not as a failure.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/sum/deploy-use/third-party-software-updates
+
+## SCT.REPL.009 Endpoint Protection and antimalware policies
+
+`Test-SctAntimalwarePolicy` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts custom antimalware policies and reports whether the site has an Endpoint Protection point.
+
+- **Reads**: SMS_AntimalwareSettings (custom policies): Name, Priority, AssignmentCount; and SMS_SystemResourceList for the role "SMS Endpoint Protection Point". The default antimalware policy is not a row of the first class.
+- **Decides**: always Info.
+- **Why**: antimalware policies have to exist as Intune endpoint security policies before the Endpoint Protection workload is moved, or devices fall back to defaults.
+- **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site that has no Endpoint Protection point and, as far as the snapshot shows, no custom policy, so no row has been seen. The role name is taken from the component list of that site.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies

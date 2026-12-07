@@ -78,6 +78,20 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 The toolkit follows `sp_Blitz` and Maester. Refusing to start loses every check that would have worked; carrying on silently leaves a gap nobody notices.
 
+## Decisions waiting for the maintainer (as of 2026-12-07)
+
+Nothing below is built past the point where it would need the answer.
+
+| Question | What is built now | What other tools of this kind do |
+|---|---|---|
+| Should any of the nineteen checks added in 0.12.0 warn or fail? | All report Info | Rule-based health check tools give every rule a class (warning or error), a criticality and an on/off switch, kept in a file apart from the code, with thresholds in a second file. Security audit tools treat NTLM fallback, automatic push, plain HTTP and missing PKI as findings. Inventory rows are never judged |
+| Layout of the combined page | Topics side by side, then both full lists; each side's own status words; no score | No tool found shows a site beside a tenant; single-page HTML reports with the findings first are the common form |
+| Check Ids that differ from the agreed check list (packages, automatic deployment rules, administrative users) | Left as they are; new checks use the list's Ids | Tools with stable Ids never renumber after release; before release they do |
+| What client health checks are for, and whether they repair | Not started | One script or module plus one settings file where each check and each repair has its own switch, and a "checks only" switch; run daily as SYSTEM by a scheduled task; results to a file, a share, a database or a web service |
+| Format of the site documentation export | Not started | Either one formatted HTML file laid out like the console, or collect to files first and build Word, Excel or HTML from them |
+| First change script and its delivery forms | Not started; forms decided on 2026-12-05 (an Intune detect-and-remediate pair, a script with `-WhatIf`, others after research) | Client removal is delivered as an Intune detect-and-fix pair, as a scheduled task put in place by Group Policy, by Configuration Manager itself while it still exists, or by hand |
+| A missing permission is Investigate in the pack and Skipped on-premises | Left different | Both words are in use across tools for this case |
+
 ## Conventions still open to question
 
 | Convention | Value | Where |

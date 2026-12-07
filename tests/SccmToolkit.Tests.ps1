@@ -1336,6 +1336,78 @@ Describe 'Test-SctEntraConnection' {
     }
 }
 
+Describe 'Test-SctDistributionPoint' {
+    It 'counts PXE, pull and internet-facing distribution points and leaves the PXE password out' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ServerName = 'DP01.CONTOSO.COM'; IsPXE = $true; SupportUnknownMachines = $true; IsPullDP = $false; IsPeerDP = $false; InternetFacing = $false; PXEPassword = 'not-for-the-result' }
+            [pscustomobject]@{ ServerName = 'dp02.contoso.com'; IsPXE = $false; SupportUnknownMachines = $false; IsPullDP = $true; IsPeerDP = $false; InternetFacing = $true; PXEPassword = '' }
+        }
+        $r = Test-SctDistributionPoint -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Pxe | Should -Be 1
+        $r.Data.AnswersUnknownComputers | Should -Be 1
+        $r.Data.PullDistributionPoints | Should -Be 1
+        $r.Data.InternetFacing | Should -Be 1
+        $r.Data.Points[0].Server | Should -Be 'dp01.contoso.com'
+        ($r | ConvertTo-Json -Depth 6) | Should -Not -Match 'not-for-the-result'
+    }
+    It 'reports none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctDistributionPoint -SiteCode CON).Data.Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctThirdPartyUpdateCatalog' {
+    It 'reports the setting and the number of catalogs' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_ISVCatalogs') { [pscustomobject]@{ Name = 'A' }; [pscustomobject]@{ Name = 'B' } }
+            else { [pscustomobject]@{ ComponentName = 'SMS_WSUS_SYNC_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'EnableThirdPartyUpdates'; Value = 1 }) } }
+        }
+        $r = Test-SctThirdPartyUpdateCatalog -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $true
+        $r.Data.CatalogsListed | Should -Be 2
+    }
+    It 'still reports the setting when the catalog list cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_ISVCatalogs') { throw 'Generic failure' }
+            [pscustomobject]@{ ComponentName = 'SMS_WSUS_SYNC_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'EnableThirdPartyUpdates'; Value = 0 }) }
+        }
+        $r = Test-SctThirdPartyUpdateCatalog -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be $false
+        $r.Summary | Should -Match 'could not be read'
+    }
+    It 'says so when the setting is not found' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctThirdPartyUpdateCatalog -SiteCode CON).Summary | Should -Match 'was not found'
+    }
+}
+
+Describe 'Test-SctAntimalwarePolicy' {
+    It 'counts custom policies and sees the Endpoint Protection point' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'SMS_SystemResourceList') { [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Endpoint Protection Point' } }
+            else {
+                [pscustomobject]@{ SettingsID = 1; Name = 'Servers'; Priority = 1; AssignmentCount = 2 }
+                [pscustomobject]@{ SettingsID = 2; Name = 'Unused'; Priority = 2; AssignmentCount = 0 }
+            }
+        }
+        $r = Test-SctAntimalwarePolicy -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.EndpointProtectionPoint | Should -Be $true
+        $r.Data.CustomPolicies | Should -Be 2
+        $r.Data.Deployed | Should -Be 1
+    }
+    It 'reports a site without Endpoint Protection' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctAntimalwarePolicy -SiteCode CON
+        $r.Data.EndpointProtectionPoint | Should -Be $false
+        $r.Summary | Should -Match 'no Endpoint Protection point'
+    }
+}
+
 Describe 'Export-SctCombinedReport' {
     BeforeAll {
         $script:combinedDir = Join-Path $TestDrive 'combined'

@@ -110,6 +110,9 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.REPL.004'; Command = 'Test-SctConfigurationBaseline'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.011'; Command = 'Test-SctOsDeploymentContent'; Priority = 'Low'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.CLOUD.003'; Command = 'Test-SctEntraConnection'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.INV.003'; Command = 'Test-SctDistributionPoint'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.006'; Command = 'Test-SctThirdPartyUpdateCatalog'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.009'; Command = 'Test-SctAntimalwarePolicy'; Priority = 'Medium'; DataSource = 'Documented' }
 )
 
 # Checks that have been compared with the console on a live site, and the Configuration Manager version of
@@ -3051,6 +3054,175 @@ function Test-SctEntraConnection {
         -Summary "$($tenants.Count) tenant(s), $($apps.Count) app registration(s) ($expired with an expired secret), $($services.Count) cloud service(s) configured. Remove the app registrations from the tenant when the site is retired."
 }
 
+function Test-SctDistributionPoint {
+    <#
+    .SYNOPSIS
+    Counts distribution points and how many are PXE-enabled, pull or internet-facing.
+    .DESCRIPTION
+    Check SCT.INV.003.
+    READS: SMS_DistributionPointInfo (whole objects): ServerName, IsPXE, SupportUnknownMachines, IsPullDP,
+    IsPeerDP, InternetFacing. The PXE password that the class also carries is never put in the result.
+    DECIDES: always Info. A count of 0 when the site has no distribution point.
+    WHY: distribution points and PXE have no equivalent in Intune; every one is a server to retire and, where
+    PXE is on, a build process to replace. PXE that answers unknown computers is also a security point
+    (see SCT.SEC.001 for the password).
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctDistributionPoint -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class and its property names were read from a live 2603 site, but no row of it has been
+    seen (the snapshot tool failed to count it). Content size is not read yet. The result holds server names.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_distributionpointinfo-server-wmi-class
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.INV.003'; $name = 'Distribution points and PXE'; $area = 'Site inventory'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_distributionpointinfo-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT * FROM SMS_DistributionPointInfo')
+    $points = @($rows | ForEach-Object {
+            [pscustomobject]@{
+                Server                  = ([string]$_.ServerName).ToLower()
+                Pxe                     = [bool]$_.IsPXE
+                AnswersUnknownComputers = [bool]$_.SupportUnknownMachines
+                PullDistributionPoint   = [bool]$_.IsPullDP
+                InternetFacing          = [bool]$_.InternetFacing
+            }
+        } | Sort-Object Server)
+    $data = [pscustomobject]@{
+        Count                   = $points.Count
+        Pxe                     = @($points | Where-Object { $_.Pxe }).Count
+        AnswersUnknownComputers = @($points | Where-Object { $_.AnswersUnknownComputers }).Count
+        PullDistributionPoints  = @($points | Where-Object { $_.PullDistributionPoint }).Count
+        InternetFacing          = @($points | Where-Object { $_.InternetFacing }).Count
+        Points                  = $points
+    }
+    if ($points.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No distribution point was returned.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($points.Count) distribution point(s): $($data.Pxe) with PXE ($($data.AnswersUnknownComputers) answering unknown computers), $($data.PullDistributionPoints) pull, $($data.InternetFacing) internet-facing."
+}
+
+function Test-SctThirdPartyUpdateCatalog {
+    <#
+    .SYNOPSIS
+    Reports whether third-party software update catalogs are in use.
+    .DESCRIPTION
+    Check SCT.REPL.006.
+    READS: SMS_SCI_Component, component SMS_WSUS_SYNC_MANAGER, property EnableThirdPartyUpdates (1 = the site
+    is set up for third-party updates); and SMS_ISVCatalogs (the number of catalogs known to the site,
+    including the partner catalogs Configuration Manager lists by default).
+    DECIDES: always Info.
+    WHY: third-party updates published through the site stop when the site goes. They need a replacement
+    product, and devices that trusted the site's signing certificate keep that trust until it is removed.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctThirdPartyUpdateCatalog -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The property was seen (value 0) on a live 2603 site; the catalog class exists there but its
+    rows and properties have not been seen, so the check only counts rows and cannot yet tell a subscribed
+    catalog from a listed one. A read of the catalog class that fails is reported in the summary, not as a failure.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/sum/deploy-use/third-party-software-updates
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.006'; $name = 'Third-party software update catalogs'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/sum/deploy-use/third-party-software-updates'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_WSUS_SYNC_MANAGER'" -f $SiteCode))
+    $raw = Get-SctSciProperty -Item ($components | Select-Object -First 1) -Name 'EnableThirdPartyUpdates'
+    $enabled = $null
+    if ($null -ne $raw) { $enabled = ([int]$raw -ne 0) }
+    # The catalog class is unproven; if it cannot be read, say so and still report the setting.
+    $catalogCount = $null
+    try {
+        $catalogCount = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT * FROM SMS_ISVCatalogs').Count
+    }
+    catch { $catalogCount = $null }
+    $data = [pscustomobject]@{ Enabled = $enabled; CatalogsListed = $catalogCount }
+    if ($null -eq $enabled) { $summary = 'The third-party updates setting was not found (the site may have no software update point).' }
+    elseif ($enabled) { $summary = 'Third-party software updates are enabled on the site. They need a replacement before the site is retired.' }
+    else { $summary = 'Third-party software updates are not enabled on the site.' }
+    if ($null -eq $catalogCount) { $summary += ' The list of catalogs could not be read.' }
+    else { $summary += " $catalogCount catalog(s) are listed." }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctAntimalwarePolicy {
+    <#
+    .SYNOPSIS
+    Counts custom antimalware policies and reports whether the site has an Endpoint Protection point.
+    .DESCRIPTION
+    Check SCT.REPL.009.
+    READS: SMS_AntimalwareSettings (custom policies): Name, Priority, AssignmentCount; and
+    SMS_SystemResourceList for the role "SMS Endpoint Protection Point". The default antimalware policy is not
+    a row of the first class.
+    DECIDES: always Info.
+    WHY: antimalware policies have to exist as Intune endpoint security policies before the Endpoint
+    Protection workload is moved, or devices fall back to defaults.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctAntimalwarePolicy -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class and property names were read from a live 2603 site that has no Endpoint Protection
+    point and, as far as the snapshot shows, no custom policy, so no row has been seen. The role name is taken
+    from the component list of that site.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.009'; $name = 'Endpoint Protection and antimalware policies'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT SettingsID, Name, Priority, AssignmentCount FROM SMS_AntimalwareSettings')
+    $roles = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT ServerName, RoleName FROM SMS_SystemResourceList WHERE RoleName='SMS Endpoint Protection Point'")
+    $policies = @($rows | Sort-Object Priority | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; Priority = $_.Priority; Deployments = [int]$_.AssignmentCount } })
+    $deployed = @($policies | Where-Object { $_.Deployments -gt 0 }).Count
+    $data = [pscustomobject]@{ EndpointProtectionPoint = ($roles.Count -gt 0); CustomPolicies = $policies.Count; Deployed = $deployed; Policies = $policies }
+    $roleText = 'The site has no Endpoint Protection point.'
+    if ($roles.Count -gt 0) { $roleText = 'The site has an Endpoint Protection point.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$roleText $($policies.Count) custom antimalware policy(ies), $deployed deployed."
+}
+
 function Test-SctAccess {
     <#
     .SYNOPSIS
@@ -3692,5 +3864,6 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctCloudClientSetting, Test-SctMaintenanceTask,
     Test-SctActiveDirectoryPublishing, Test-SctClientVersion, Test-SctHierarchy, Test-SctSiteSystemRole, Test-SctProviderAndDatabase,
     Test-SctCollection, Test-SctClientSetting, Test-SctConfigurationBaseline, Test-SctOsDeploymentContent, Test-SctEntraConnection,
+    Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport

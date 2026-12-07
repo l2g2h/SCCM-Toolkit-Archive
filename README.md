@@ -2,7 +2,7 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Forty-nine checks. Unit tested with made-up data and run once on a live lab site (2603); four checks are verified against the console so far.
+Status: first trial. Fifty-two checks. Unit tested with made-up data and run once on a live lab site (2603); four checks are verified against the console so far.
 
 **Microsoft 365 half:** a Maester pack in [maester-pack/configmgr-migration](maester-pack/configmgr-migration/README.md) reads what Intune and Microsoft Entra ID see of the same devices (twenty-two tests; run with `.\Invoke-CmMigrationPack.ps1`).
 

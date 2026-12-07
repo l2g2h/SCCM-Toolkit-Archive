@@ -4,7 +4,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 ## 0.12.0 (2026-12-07)
 
-Written from a read-only snapshot of a live 2603 site. The module now has 49 checks.
+Written from a read-only snapshot of a live 2603 site. The module now has 52 checks.
 
 - **First four checks verified against the console**: SCT.OPS.001 (component status), SCT.CLOUD.004 (communication security), SCT.CLIENT.001 (client push) and SCT.CLIENT.003 (push accounts). `Get-SctCheck` and the reports show them as verified on 2603.
 - **SCT.CLIENT.001 had NTLM fallback backwards.** The value 3 means fallback is allowed and 2 means it is not. The check treated 3 as Kerberos-only, so it warned about NTLM on sites where fallback is off and stayed quiet where it is on. Found by comparing with the console; rerun it on any site assessed with an earlier version.
@@ -16,9 +16,10 @@ Written from a read-only snapshot of a live 2603 site. The module now has 49 che
 - New SCT.JOIN.002 `Test-SctCloudClientSetting`: the cloud services switches in the default client settings (Entra registration, cloud management gateway, cloud distribution points).
 - New SCT.SITE.003 `Test-SctMaintenanceTask`: the maintenance tasks and which are off.
 - Ten more checks from the agreed check list, with the Ids that list gives them: SCT.CLIENT.005 `Test-SctActiveDirectoryPublishing`, SCT.CLIENT.007 `Test-SctClientVersion`, SCT.INV.001 `Test-SctHierarchy`, SCT.INV.002 `Test-SctSiteSystemRole`, SCT.INV.005 `Test-SctProviderAndDatabase`, SCT.REPL.004 `Test-SctConfigurationBaseline`, SCT.REPL.007 `Test-SctCollection`, SCT.REPL.008 `Test-SctClientSetting`, SCT.REPL.011 `Test-SctOsDeploymentContent`, SCT.CLOUD.003 `Test-SctEntraConnection`. A new report area, "Site inventory", holds the INV checks.
+- Three more from the check list: SCT.INV.003 `Test-SctDistributionPoint` (distribution points, PXE, pull, internet-facing; the PXE password is never put in the result), SCT.REPL.006 `Test-SctThirdPartyUpdateCatalog`, SCT.REPL.009 `Test-SctAntimalwarePolicy`.
 - The communication check carries the Id the check list gives it, SCT.CLOUD.004.
 - New `Export-SctCombinedReport`: one HTML page from two saved runs, the site assessment and the Microsoft 365 pack. It shows seven migration topics side by side (the site's finding next to Intune's), then every site check and every pack test. Each side keeps its own status words; nothing is translated and there is no overall score. The pairs are the table `$script:SctPairTable`. First version, for the maintainer to react to.
-- All sixteen new checks report **Info** (facts only). Whether any of them should warn or fail is a decision for the maintainer and is not built.
+- All nineteen new checks report **Info** (facts only). Whether any of them should warn or fail is a decision for the maintainer and is not built.
 - Snapshot tool: values in name-and-value rows are now hidden by the setting's name (certificate hashes were written to file 07), and classes with no row or one row show a count instead of "FAILED".
 
 ## 0.11.1 (2026-12-07)

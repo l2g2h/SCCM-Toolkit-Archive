@@ -63,6 +63,9 @@ How to read an entry:
 | SCT.REPL.004 | Configuration baselines to replace | Content to replace | Medium | Documented | `Test-SctConfigurationBaseline` |
 | SCT.REPL.011 | Boot images, operating system images and driver packages | Content to replace | Low | Documented | `Test-SctOsDeploymentContent` |
 | SCT.CLOUD.003 | Microsoft Entra tenants and app registrations connected to the site | Cloud attach | Medium | Undocumented | `Test-SctEntraConnection` |
+| SCT.INV.003 | Distribution points and PXE | Site inventory | Medium | Documented | `Test-SctDistributionPoint` |
+| SCT.REPL.006 | Third-party software update catalogs | Content to replace | Medium | Undocumented | `Test-SctThirdPartyUpdateCatalog` |
+| SCT.REPL.009 | Endpoint Protection and antimalware policies | Content to replace | Medium | Documented | `Test-SctAntimalwarePolicy` |
 
 ## SCT.SITE.001 Site version is in support
 
@@ -653,3 +656,39 @@ Counts the Microsoft Entra tenants, app registrations and cloud services connect
 - **Why**: app registrations and their secrets stay behind in the tenant after the site is gone, and tenant connections have to be removed in order. An expired secret also means a cloud feature has already stopped.
 - **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site with no tenant connected, so no row has been seen; it needs a site with a tenant. What the ServiceType numbers stand for is not known.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/azure-services-wizard
+
+## SCT.INV.003 Distribution points and PXE
+
+`Test-SctDistributionPoint` | Area: Site inventory | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts distribution points and how many are PXE-enabled, pull or internet-facing.
+
+- **Reads**: SMS_DistributionPointInfo (whole objects): ServerName, IsPXE, SupportUnknownMachines, IsPullDP, IsPeerDP, InternetFacing. The PXE password that the class also carries is never put in the result.
+- **Decides**: always Info. A count of 0 when the site has no distribution point.
+- **Why**: distribution points and PXE have no equivalent in Intune; every one is a server to retire and, where PXE is on, a build process to replace. PXE that answers unknown computers is also a security point (see SCT.SEC.001 for the password).
+- **Note**: NOT VERIFIED. The class and its property names were read from a live 2603 site, but no row of it has been seen (the snapshot tool failed to count it). Content size is not read yet. The result holds server names.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_distributionpointinfo-server-wmi-class
+
+## SCT.REPL.006 Third-party software update catalogs
+
+`Test-SctThirdPartyUpdateCatalog` | Area: Content to replace | Priority: Medium | Data source: Undocumented | Verified on a live site: No
+
+Reports whether third-party software update catalogs are in use.
+
+- **Reads**: SMS_SCI_Component, component SMS_WSUS_SYNC_MANAGER, property EnableThirdPartyUpdates (1 = the site is set up for third-party updates); and SMS_ISVCatalogs (the number of catalogs known to the site, including the partner catalogs Configuration Manager lists by default).
+- **Decides**: always Info.
+- **Why**: third-party updates published through the site stop when the site goes. They need a replacement product, and devices that trusted the site's signing certificate keep that trust until it is removed.
+- **Note**: NOT VERIFIED. The property was seen (value 0) on a live 2603 site; the catalog class exists there but its rows and properties have not been seen, so the check only counts rows and cannot yet tell a subscribed catalog from a listed one. A read of the catalog class that fails is reported in the summary, not as a failure.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/sum/deploy-use/third-party-software-updates
+
+## SCT.REPL.009 Endpoint Protection and antimalware policies
+
+`Test-SctAntimalwarePolicy` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts custom antimalware policies and reports whether the site has an Endpoint Protection point.
+
+- **Reads**: SMS_AntimalwareSettings (custom policies): Name, Priority, AssignmentCount; and SMS_SystemResourceList for the role "SMS Endpoint Protection Point". The default antimalware policy is not a row of the first class.
+- **Decides**: always Info.
+- **Why**: antimalware policies have to exist as Intune endpoint security policies before the Endpoint Protection workload is moved, or devices fall back to defaults.
+- **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site that has no Endpoint Protection point and, as far as the snapshot shows, no custom policy, so no row has been seen. The role name is taken from the component list of that site.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies

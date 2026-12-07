@@ -122,6 +122,10 @@ Most checks need only a Configuration Manager role. A check that reads something
 | Wording: say what was found, then why it matters, in plain sentences | The summary is read by people who do not know the product's internals |
 | Examples and test data use Contoso and Fabrikam | Nothing that identifies a real organization, person or tenant may enter the repository |
 
+## The combined report
+
+`Export-SctCombinedReport` reads two saved runs and never a live system. Which site checks stand beside which pack tests is `$script:SctPairTable` near the top of the module: one row per topic, with a list of site check Ids and a list of pack test Ids. To add a topic, add a row there, add it to the list in [02-using.md](02-using.md#the-site-beside-intune-the-combined-page), and extend the unit test "has a row in the pair table". The page deliberately does not translate status words between the two halves and does not score; changing that is a decision for the maintainer, not a code tidy-up.
+
 ## Tests
 
 Locally, on a machine with Pester 5:
@@ -205,6 +209,12 @@ Anything other than `contoso`, `fabrikam`, `learn.microsoft.com`, `github.com` a
 | Trap | What to do |
 |---|---|
 | Pester mock body cannot see test variables | Use a `$global:` variable, set in the test and removed after |
+| A script block or helper that returns `@(...)` hands back one row as a bare object | Wrap the call, not only the body: `$rows = @(& $read 'SMS_X')`. Under strict mode a bare object has no `Count` |
+| `Measure-Object -Sum` on an empty list returns nothing in Windows PowerShell 5.1 | `.Sum` then fails under strict mode. Add the numbers up in a `foreach` loop |
+| The SMS Provider answers "Generic failure" when a query names properties of `SMS_BootImagePackage` | Use `SELECT *` for that class (and, until proven otherwise, for the other image and driver package classes) |
+| Network Discovery is not switched by `SETTINGS` like the Active Directory methods | It has its own property, `Discovery Enabled` (`TRUE`/`FALSE`). Heartbeat Discovery is in `SMS_SCI_ClientConfig`, item `Client Properties` |
+| A value that "everyone knows" turns out backwards (`ENABLEKERBEROSCHECK`: 3 = NTLM fallback allowed, 2 = not) | Compare with the console before trusting it, and read how at least two other tools interpret it |
+| A secret hidden by column name still leaks from name-and-value rows (`SMS_SCI_SCProperty`) | Test the setting's name (`PropertyName`) as well as the column name. The snapshot tool does this since 0.12.0 |
 | A property such as `SDMPackageXML` comes back empty from a query | It is a lazy property. Fetch the single object again (`$obj | Get-CimInstance`). `Get-SctPolicyXml` does this |
 | `SMS_ComponentSummarizer` returns nothing | The class needs a `TallyInterval` in the `WHERE` clause |
 | `$name:` inside a double-quoted string | PowerShell reads it as a drive-qualified variable. Write `${name}:` |

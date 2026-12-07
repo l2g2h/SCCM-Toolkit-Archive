@@ -959,9 +959,11 @@ Describe 'Test-SctClientCommunication' {
             }
         }
     }
+    AfterAll { Remove-Variable -Name SctTestRows -Scope Global -ErrorAction SilentlyContinue }
+    # A mock body cannot see the test's own variables, so the rows go through a global one.
     It 'reads 1248 as Enhanced HTTP with the revocation list check on' {
-        $rows = New-CommRows 1248 0
-        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $rows.Roles } else { $rows.Component } }
+        $global:SctTestRows = New-CommRows 1248 0
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
         $r = Test-SctClientCommunication -SiteCode CON
         $r.Status | Should -Be 'Info'
         $r.Data.Mode | Should -Be 'Enhanced HTTP'
@@ -970,16 +972,16 @@ Describe 'Test-SctClientCommunication' {
         $r.Summary | Should -Match '0 of 2'
     }
     It 'reads 63 as HTTPS only and counts roles on HTTPS' {
-        $rows = New-CommRows 63 1
-        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $rows.Roles } else { $rows.Component } }
+        $global:SctTestRows = New-CommRows 63 1
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
         $r = Test-SctClientCommunication -SiteCode CON
         $r.Data.Mode | Should -Be 'HTTPS only'
         $r.Summary | Should -Match '1 of 2'
         $r.Data.Roles[0].Server | Should -Be 'CM01.contoso.com'
     }
     It 'reads 224 as HTTP without Enhanced HTTP and says it is deprecated' {
-        $rows = New-CommRows 224 0
-        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $rows.Roles } else { $rows.Component } }
+        $global:SctTestRows = New-CommRows 224 0
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Query -match 'SysResUse') { $global:SctTestRows.Roles } else { $global:SctTestRows.Component } }
         $r = Test-SctClientCommunication -SiteCode CON
         $r.Data.Mode | Should -Be 'HTTP or HTTPS, without Enhanced HTTP'
         $r.Summary | Should -Match 'deprecated'

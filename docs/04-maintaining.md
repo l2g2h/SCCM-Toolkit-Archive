@@ -9,6 +9,7 @@
 | `Invoke-SccmAssessment.ps1` | The one-command run script: requirements, run, results into `.\Output\<time stamp>\`. Uses only the module's public commands |
 | `maester-pack/configmgr-migration/` | The Maester pack for the Microsoft 365 half. Has its own README with the layout and how to add a test |
 | `Invoke-CmMigrationPack.ps1` | The one-command run script for the pack |
+| `tools/Export-SctSiteSnapshot.ps1` | For maintainers: a read-only snapshot of how a live site stores its settings (class names, property lists, site control data, row counts). Secrets are hidden. Use it in a lab to learn the names a new check needs. Its output never goes into GitHub |
 | `tests/SccmToolkit.Tests.ps1` | Unit tests (Pester 5). Never contact a site; every read is replaced with made-up Contoso data |
 | `checks/Site.Assessment.Tests.ps1` | Optional: runs the assessment against a live site and shows it as Pester tests |
 | `.github/workflows/test.yml` | Runs the unit tests on Windows PowerShell 5.1 and PowerShell 7 for every push and pull request |

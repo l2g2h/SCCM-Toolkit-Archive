@@ -10,6 +10,7 @@ Fixes from the **first run against a live site** (Microsoft's lab kit, Configura
 - SCT.CLIENT.002 inactive clients: `ClientsTotal` turned out to be the number of members of the collection, including devices with no client. Clients are now active plus inactive; the member count is kept in `Data.Members`.
 - SCT.REPL.010 packages: the packages Configuration Manager creates for itself (client package, client piloting package, User State Migration Tool) are no longer counted as work; they are shown apart as `Data.BuiltIn`.
 - A check that breaks during a run is reported under its real name and area instead of its function name.
+- New maintainer tool `tools/Export-SctSiteSnapshot.ps1`: a read-only snapshot of how a live site stores its settings, with secrets hidden, for writing and correcting checks.
 
 ## 0.11.0 (2026-12-05)
 

@@ -32,8 +32,8 @@ recorded as `NotNeeded`.
 | `-Repair ClientService -Force` | no | that repair runs anyway; recorded with `Forced` |
 | `-Force` | yes or no | nothing is changed |
 
-A settings file cannot switch a repair on. A name such as `Repair` or `Fix` in a settings file is refused with a
-warning. `-WhatIf` shows what each named repair would do and changes nothing.
+There is no settings file: every limit and path, and the optional `Repair` line, are set in the block at the top
+of the script. `-WhatIf` shows what each named repair would do and changes nothing.
 
 ## Run it by hand
 
@@ -59,7 +59,7 @@ Invoke-SctDeviceCheck -Repair HardwareInventory -Force               # run it ev
 | SCT.DEV.005 | Services the client depends on | BITS, wuauserv, Winmgmt, CryptSvc | Fail when one is missing or disabled | DependentService |
 | SCT.DEV.006 | Hardware inventory age | WMI root\ccm\invagt InventoryActionStatus | Warning when never run or older than MaxHardwareInventoryDays | HardwareInventory |
 | SCT.DEV.007 | Provisioning mode | registry CCM\CcmExec ProvisioningMode | Fail when true | ProvisioningMode |
-| SCT.DEV.008 | Client cache | WMI root\ccm\SoftMgmtAgent CacheConfig | Info | |
+| SCT.DEV.008 | Client cache | WMI root\ccm\SoftMgmtAgent CacheConfig | Info; with ClientCacheSizeMB set, Pass or Warning | ClientCacheSize |
 | SCT.DEV.009 | Pending restart | two registry keys | Warning when either exists | |
 | SCT.DEV.010 | Free space on the system drive | Win32_LogicalDisk | Warning under MinFreeDiskGB | |
 | SCT.DEV.011 | Co-management value and workloads | registry CCM CoManagementFlags | Info | |
@@ -74,6 +74,8 @@ Priority (accepted 2026-12-07, to be reviewed after the first real run). High: 0
 Medium: 001, 004, 005, 006, 009, 010, 017. Low: 008, 011, 013, 016. Same rule as the site checks: High stops
 management or a cutover, Medium needs cleanup or a decision, Low is a fact for planning.
 
+| SCT.DEV.018 | DNS points to this computer (Medium) | the computer's DNS name, DNS, its adapter addresses | Pass when DNS returns one of its addresses; Warning on a stale record; Investigate when the name does not resolve | |
+
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
 
@@ -86,8 +88,40 @@ A check that throws becomes an Investigate row; it never stops the run. Skipped 
 | DependentService | SCT.DEV.005 | Start type only, only for a Disabled service: BITS and wuauserv to Manual, Winmgmt and CryptSvc to Automatic |
 | HardwareInventory | SCT.DEV.006 | Asks the client to start a hardware inventory cycle |
 | ProvisioningMode | SCT.DEV.007 | Calls the client's SetClientProvisioningMode with false |
+| ClientCacheSize | SCT.DEV.008 | Sets the cache limit to `ClientCacheSizeMB` (applies when the client service next starts) |
+| RefreshComplianceState | (a change, no check) | Asks the client to resend its software update compliance state |
 
-Not built: reinstalling the client.
+## Reinstalling the client (a change, only when named)
+
+`ReinstallClient` runs `ccmsetup.exe` when one of these is true: the client is not installed, its service is not
+running, or `MinimumClientVersion` is set and the client is below it. Otherwise it does nothing. These are the
+cases the classic client-health tool reinstalls for.
+
+| Setting (top of the script) | Meaning |
+|---|---|
+| `ClientSetupPath` | Folder or full path of `ccmsetup.exe`, usually the site's Client share. Empty: `%windir%\ccmsetup\ccmsetup.exe` if an earlier install left it, otherwise the step refuses |
+| `ClientManagementPoint` | Added as `/mp:<name>`: ccmsetup downloads the client files from that management point |
+| `ClientInstallProperty` | Install properties, for example `SMSSITECODE=CON`, `FSP=...` |
+| `InstallTimeoutMinutes` | How long to wait for the client service to run (30) |
+| `MinimumClientVersion` | Below this, the client is reinstalled |
+
+```powershell
+Invoke-SctDeviceCheck -Repair ReinstallClient -WhatIf
+Invoke-SctDeviceCheck -Repair ReinstallClient
+```
+
+It cannot be named together with `RemoveClient`. For devices that only reach the internet Microsoft's route is
+different: deploy `ccmsetup.msi` from Intune with a `CCMSETUPCMD` line, or use the cloud management gateway; this
+step does not do that. Sources:
+https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties and
+https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers
+
+### What the classic client-health tool covers that this module does not yet
+
+Built from that list: the cache size check and repair, the DNS record check, and the compliance state refresh
+(each repair only when named). Still not built, listed so the gap is visible: client log size, display and other
+driver checks, a required-updates share, the local client database check, the Windows Update agent handler
+repair, a restart reminder for the user, and running any of it automatically on every run.
 
 ## Removing the client (changes, each only when named)
 
@@ -123,12 +157,14 @@ Before removing clients, read the site checks SCT.CLIENT.001 (automatic client p
 
 ## Settings
 
-Every limit and switch is in the DEFAULTS block at the top of `SccmToolkit.Device.psm1`. Two ways to change one:
-edit that block, or leave it alone and pass `-SettingsPath file.json` holding only the names to change.
+Every limit and switch is in the DEFAULTS block at the top of `SccmToolkit.Device.psm1`, and only there: there is
+no settings file (maintainer's decision, 2026-12-07). To use other values, edit that block; for another customer,
+edit a copy of the script. Exported files carry the block as it is at the moment of export.
 
 | Name | Default | Meaning |
 |---|---|---|
-| Repair | none | Repairs and changes allowed on every run. Read from the block at the top of the script only; a settings file cannot set it |
+| Repair | none | Repairs and changes allowed on every run. |
+| ClientCacheSizeMB | 0 | The cache limit clients should have. 0: report it, judge nothing |
 | MinimumClientVersion | empty | Empty: report the version, judge nothing |
 | MaxHardwareInventoryDays | 10 | The classic client-health tool's default |
 | MinFreeDiskGB | 10 | The classic client-health tool's default |
@@ -190,14 +226,14 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 ## Decided by the maintainer (2026-12-07)
 
 - A second module plus a generated single file.
-- Defaults at the top of the file, with a JSON file or editing the block as the two ways to change them.
+- Settings live only in the block at the top of the script. The optional JSON settings file of the first version
+  was removed at the maintainer's request (2026-12-07).
 - Repairs must be named; an export command writes files for a named delivery route and asks when none is given.
 - Client removal in three forms: report, supported uninstall with verification, leftover clean-up as separately
   named steps.
 - `-Force`: a named repair runs even where its check is content; `-Force` alone runs nothing.
-- Repairs are never switched on by a settings file (asked twice, 2026-12-07). They are named on the command line,
-  at export, or in the `Repair` line at the top of the script (added at the maintainer's request the same evening). The reference client-health tools do it the other way, with an on/off line per repair in their
-  settings file; the stricter way was chosen on purpose.
+- Repairs are named on the command line, at export, or in the `Repair` line at the top of the script. The
+  reference client-health tools switch repairs on in a settings file; this toolkit has no settings file.
 - Local JSON and log always; file share and web post as options.
 - Receiving end, four possibilities recorded; only the first is to be built now, the others may come later or
   from a contributor:

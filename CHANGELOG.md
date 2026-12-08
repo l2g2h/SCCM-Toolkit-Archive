@@ -2,6 +2,26 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Word module 0.1.0 (unreleased draft)
+
+- New module `src/SccmToolkit.Word`: `Export-SctWordReport` writes the assessment (and optionally device results)
+  as one Word document. The low-level writer is a vendored copy from `l2g2h/maester-secure-score` (MIT); the copy's
+  header names the source commit. Documentation: `docs/13-word-export.md`.
+
+## Device module 0.2.0 (unreleased, not yet run on a real device)
+
+- **Removed, maintainer's decision 2026-12-07**: the optional JSON settings file (`-SettingsPath` on the run and
+  export commands). Every limit and path is set in the DEFAULTS block at the top of the script; exported files
+  carry that block as it is at export.
+- `SCT.DEV.015` now warns on a partial scan source configuration and on a missing primary switch (Microsoft's two
+  documented pitfalls). New pages: `docs/14-update-scan-source.md`, `docs/15-engagement-checklist.md`. Issue and
+  pull request templates; CONTRIBUTING covers the device and Word modules.
+- From the classic client-health list: check `SCT.DEV.018` (DNS points to this computer), the cache size verdict
+  and repair `ClientCacheSize` (setting `ClientCacheSizeMB`), and the change `RefreshComplianceState`. 18 checks.
+- `ReinstallClient` (only when named): runs `ccmsetup.exe` when the client is missing, its service is not running,
+  or it is below `MinimumClientVersion`. New settings `ClientSetupPath`, `ClientManagementPoint`,
+  `ClientInstallProperty`, `InstallTimeoutMinutes`. Cannot be named together with `RemoveClient`.
+
 ## 0.14.0 (2026-12-07)
 
 The two exports below are drafts for the maintainer to try; the choices made in them are listed in `docs/05-decisions.md` and may change.

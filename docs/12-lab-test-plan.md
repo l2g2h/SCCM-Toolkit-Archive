@@ -55,7 +55,7 @@ Keep: `C:\ProgramData\SccmToolkit\Device\results.json` (copy it as `results-1-ch
 | B3 A real repair | Stop the client: `Stop-Service CcmExec -Force`, then `Invoke-SctDeviceCheck -Repair ClientService` | SCT.DEV.002 goes from Fail to Pass; `device.log` says `Ran` |
 | B4 Named but not needed | `Invoke-SctDeviceCheck -Repair ClientService` again | `device.log` says `NotNeeded` |
 | B5 Force | `Invoke-SctDeviceCheck -Repair HardwareInventory -Force` | `Ran`; a hardware inventory cycle starts |
-| B6 Settings file cannot repair | a file `{ "Repair": ["ClientService"] }` passed with `-SettingsPath` | a warning that the setting is ignored; nothing repaired |
+| B6 Repair line at the top | edit the DEFAULTS block: `Repair = @('ClientService')`, import again, stop the client service, run `Invoke-SctDeviceCheck` with no `-Repair` | the service is repaired; `device.log` says `Ran`. Set the line back to `@()` afterwards |
 | B7 Export | `Export-SctDeviceScript -Target ConfigMgrRunScript -Repair ClientService -OutputPath C:\SCCM-Toolkit-v14\out` then run the written `.ps1` | one summary line; exit code 0 |
 | B8 Gather | copy two results files into one folder, `Export-SctDeviceReport -Path <folder> -OutputPath C:\SCCM-Toolkit-v14\devices` | `devices.html` opens and lists both |
 

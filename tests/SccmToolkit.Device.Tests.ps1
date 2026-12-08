@@ -9,6 +9,12 @@ Describe 'SccmToolkit.Device' {
     BeforeEach {
         # A healthy, co-managed, hybrid joined Contoso device. Each test replaces the one reader it is about.
         $global:SctDevTestCalls = @()
+        # Settings live in the block at the top of the script. Tests change them in the loaded module and this
+        # puts the original values back before every test.
+        $global:SctDevModule = Get-Module SccmToolkit.Device
+        if (-not $global:SctDevOriginal) { $global:SctDevOriginal = & $global:SctDevModule { $copy = @{}; foreach ($k in $script:SctDeviceDefault.Keys) { $copy[$k] = $script:SctDeviceDefault[$k] }; $copy } }
+        & $global:SctDevModule { foreach ($k in $global:SctDevOriginal.Keys) { $script:SctDeviceDefault[$k] = $global:SctDevOriginal[$k] } }
+        function global:Set-SctDevTestSetting { param([hashtable] $Value) $global:SctDevNew = $Value; & $global:SctDevModule { foreach ($k in $global:SctDevNew.Keys) { $script:SctDeviceDefault[$k] = $global:SctDevNew[$k] } } }
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceService {
             if ($Name -eq 'BITS' -or $Name -eq 'wuauserv') { return [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Manual' } }
             [pscustomobject]@{ Name = $Name; Status = 'Running'; StartType = 'Automatic' }
@@ -19,6 +25,7 @@ Describe 'SccmToolkit.Device' {
             if ($ClassName -eq 'InventoryActionStatus') { return [pscustomobject]@{ LastCycleStartedDate = (Get-Date).AddDays(-2) } }
             if ($ClassName -eq 'CacheConfig') { return [pscustomobject]@{ Size = 5120; Location = 'C:\Windows\ccmcache' } }
             if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ DeviceID = 'C:'; FreeSpace = 64GB } }
+            if ($ClassName -eq 'Win32_NetworkAdapterConfiguration') { return [pscustomobject]@{ IPAddress = @('10.0.0.25') } }
         }
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
             if ($Name -eq 'ProvisioningMode') { return 'false' }
@@ -40,14 +47,22 @@ Describe 'SccmToolkit.Device' {
         Mock -ModuleName SccmToolkit.Device Send-SctDeviceWebRequest { $global:SctDevTestCalls += "Post $Uri" }
         Mock -ModuleName SccmToolkit.Device Start-SctDeviceProcess { $global:SctDevTestCalls += "Run $ArgumentList"; 0 }
         Mock -ModuleName SccmToolkit.Device Wait-SctDevice { }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceHostName { 'pc001.contoso.com' }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceDnsAddress { '10.0.0.25' }
+        Mock -ModuleName SccmToolkit.Device Set-SctDeviceCacheSize { $global:SctDevTestCalls += "Cache $SizeMB" }
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceComplianceRefresh { $global:SctDevTestCalls += 'Refresh' }
         Mock -ModuleName SccmToolkit.Device Remove-SctDeviceItem { $global:SctDevTestCalls += "Delete $Path" }
     }
-    AfterAll { Remove-Variable -Name SctDevTestCalls -Scope Global -ErrorAction SilentlyContinue }
+    AfterAll {
+        if ($global:SctDevOriginal) { & $global:SctDevModule { foreach ($k in $global:SctDevOriginal.Keys) { $script:SctDeviceDefault[$k] = $global:SctDevOriginal[$k] } } }
+        Remove-Variable -Name SctDevTestCalls, SctDevOriginal, SctDevModule, SctDevNew -Scope Global -ErrorAction SilentlyContinue
+        Remove-Item -Path Function:\Set-SctDevTestSetting -ErrorAction SilentlyContinue
+    }
 
-    It 'lists 17 checks, 5 repairs and 4 changes, each tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 17
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 5
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 4
+    It 'lists 18 checks, 6 repairs and 6 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 18
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 6
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 6
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
         (Test-SctDeviceClientService).Priority | Should -Be 'High'
         $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
@@ -55,7 +70,7 @@ Describe 'SccmToolkit.Device' {
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 17
+        $rows.Count | Should -Be 18
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -134,9 +149,18 @@ Describe 'SccmToolkit.Device' {
             if ($Name -eq 'WUServer') { return 'http://wsus01.contoso.com:8530' }
             if ($Name -eq 'UseWUServer') { return 1 }
             if ($Name -like 'SetPolicyDriven*') { return 1 }
+            if ($Name -eq 'UseUpdateClassPolicySource') { return 1 }
             $null
         }
         (Test-SctDeviceUpdateSource).Status | Should -Be 'Warning'
+    }
+    It 'warns on a partial scan source configuration and on a missing primary switch' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -eq 'SetPolicyDrivenUpdateSourceForFeatureUpdates') { return 0 }; $null }
+        (Test-SctDeviceUpdateSource).Summary | Should -Match 'Only 1 of the 4'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -like 'SetPolicyDriven*') { return 0 }; $null }
+        (Test-SctDeviceUpdateSource).Summary | Should -Match 'primary switch'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -like 'SetPolicyDriven*') { return 0 }; if ($Name -eq 'UseUpdateClassPolicySource') { return 1 }; $null }
+        (Test-SctDeviceUpdateSource).Status | Should -Be 'Info'
     }
     It 'turns a check that throws into Investigate' {
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { throw 'Invalid namespace' }
@@ -216,11 +240,9 @@ Describe 'SccmToolkit.Device' {
     }
     It 'runs the supported uninstall when RemoveClient is named' {
         Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
-        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
-        Set-Content -LiteralPath $file -Value (@{ RemovalTimeoutMinutes = 1 } | ConvertTo-Json)
-        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Repair RemoveClient -Confirm:$false)
+        Set-SctDevTestSetting @{ RemovalTimeoutMinutes = 1 }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RemoveClient -Confirm:$false)
         @($global:SctDevTestCalls) -join '|' | Should -Be 'Run /uninstall'
-        Remove-Item -LiteralPath $file -Force
     }
     It 'refuses clean-up steps while the client is installed' {
         Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
@@ -234,38 +256,80 @@ Describe 'SccmToolkit.Device' {
         @($global:SctDevTestCalls).Count | Should -Be 3
         @($global:SctDevTestCalls | Where-Object { $_ -notlike 'Delete HKLM:*' }).Count | Should -Be 0
     }
-    It 'runs a repair listed in the block at the top of the script, and never one listed in a settings file' {
+    It 'runs a repair listed in the block at the top of the script' {
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Disabled' } }
-        $module = Get-Module SccmToolkit.Device
-        try {
-            & $module { $script:SctDeviceDefault['Repair'] = @('ClientService') }
-            $null = @(Invoke-SctDeviceCheck -NoSave -Confirm:$false)
-            @($global:SctDevTestCalls) -join '|' | Should -Be 'Set CcmExec Automatic'
-        }
-        finally { & $module { $script:SctDeviceDefault['Repair'] = @() } }
-        $global:SctDevTestCalls = @()
-        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
-        Set-Content -LiteralPath $file -Value (@{ Repair = @('ClientService') } | ConvertTo-Json)
-        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Confirm:$false 3>$null)
+        Set-SctDevTestSetting @{ Repair = @('ClientService') }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Set CcmExec Automatic'
+    }
+    It 'has no settings file parameter on the run and export commands' {
+        (Get-Command Invoke-SctDeviceCheck).Parameters.ContainsKey('SettingsPath') | Should -Be $false
+        (Get-Command Export-SctDeviceScript).Parameters.ContainsKey('SettingsPath') | Should -Be $false
+    }
+    It 'does not reinstall a healthy client, and never unless ReinstallClient is named' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient -Confirm:$false)
         @($global:SctDevTestCalls).Count | Should -Be 0
-        Remove-Item -LiteralPath $file -Force
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { $null }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientService -Confirm:$false)
+        @($global:SctDevTestCalls | Where-Object { $_ -like 'Run*' }).Count | Should -Be 0
+    }
+    It 'reinstalls a missing client with the management point and the install properties from the settings' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { if ($Name -eq 'CcmExec') { return $null }; [pscustomobject]@{ Name = $Name; Status = 'Running'; StartType = 'Automatic' } }
+        Set-SctDevTestSetting @{ InstallTimeoutMinutes = 1; ClientManagementPoint = 'mp01.contoso.com'; ClientInstallProperty = @('SMSSITECODE=CON') }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Run /mp:mp01.contoso.com SMSSITECODE=CON'
+    }
+    It 'reinstalls a client below the minimum version and refuses when ccmsetup.exe cannot be found' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        Set-SctDevTestSetting @{ MinimumClientVersion = '5.00.9146.1000' }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls | Where-Object { $_ -like 'Run*' }).Count | Should -Be 1
+        $global:SctDevTestCalls = @()
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $false }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'refuses ReinstallClient together with RemoveClient' {
+        { Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient, RemoveClient } | Should -Throw
+    }
+    It 'warns on a stale DNS record and asks for a look when the name does not resolve' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceDnsAddress { '10.0.0.99' }
+        (Test-SctDeviceDnsRecord).Status | Should -Be 'Warning'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceDnsAddress { throw 'No such host is known' }
+        (Test-SctDeviceDnsRecord).Status | Should -Be 'Investigate'
+    }
+    It 'judges the cache size only when one is expected, and sets it only when the repair is named' {
+        (Test-SctDeviceClientCache).Status | Should -Be 'Info'
+        Set-SctDevTestSetting @{ ClientCacheSizeMB = 10240 }
+        $rows = @(Invoke-SctDeviceCheck -NoSave)
+        @($rows | Where-Object { $_.Id -eq 'SCT.DEV.008' })[0].Status | Should -Be 'Warning'
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientCacheSize -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Cache 10240'
+    }
+    It 'refreshes the compliance state only when named' {
+        $null = @(Invoke-SctDeviceCheck -NoSave -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RefreshComplianceState -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Refresh'
     }
     It 'refuses an unknown repair name' {
         { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw
     }
     It 'saves results locally and posts only to an https address' {
         $dir = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N'))
-        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
-        Set-Content -LiteralPath $file -Value (@{ LocalPath = $dir; ResultUri = 'https://results.contoso.com/api'; Repair = @('ClientService') } | ConvertTo-Json)
-        $null = @(Invoke-SctDeviceCheck -SettingsPath $file 3>$null)
+        Set-SctDevTestSetting @{ LocalPath = $dir; ResultUri = 'https://results.contoso.com/api' }
+        $null = @(Invoke-SctDeviceCheck)
         Test-Path (Join-Path $dir 'results.json') | Should -Be $true
         Test-Path (Join-Path $dir 'device.log') | Should -Be $true
         @($global:SctDevTestCalls) -join '|' | Should -Be 'Post https://results.contoso.com/api'
         $global:SctDevTestCalls = @()
-        Set-Content -LiteralPath $file -Value (@{ LocalPath = $dir; ResultUri = 'http://results.contoso.com/api' } | ConvertTo-Json)
-        $null = @(Invoke-SctDeviceCheck -SettingsPath $file)
+        Set-SctDevTestSetting @{ LocalPath = $dir; ResultUri = 'http://results.contoso.com/api' }
+        $null = @(Invoke-SctDeviceCheck)
         @($global:SctDevTestCalls).Count | Should -Be 0
-        Remove-Item -LiteralPath $dir -Recurse -Force; Remove-Item -LiteralPath $file -Force
+        Remove-Item -LiteralPath $dir -Recurse -Force
     }
     It 'writes one short summary line' {
         $line = Get-SctDeviceSummaryLine -Result @(Invoke-SctDeviceCheck -NoSave)

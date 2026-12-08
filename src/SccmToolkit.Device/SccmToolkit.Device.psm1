@@ -15,26 +15,31 @@
 Set-StrictMode -Version 2.0
 
 # =====================================================================================================
-# 1. DEFAULTS. Change a value here, or leave this block alone and pass -SettingsPath <file.json> holding
-#    only the names you want to change.
+# 1. DEFAULTS. Every limit, path and switch is set HERE and nowhere else: there is no settings file
+#    (maintainer's decision, 2026-12-07). For another customer's values, edit a copy of this script.
 #    REPAIRS are switched on in three places only: the Repair line in this block, -Repair on the command
-#    line, or the names given at export. A settings file can NOT switch a repair on.
+#    line, or the names given at export.
 # =====================================================================================================
 $script:SctDeviceDefault = [ordered]@{
     Repair                   = @()   # repairs and changes to allow on every run, e.g. @('ClientService'). Empty = none.
-                                     # Names: see Get-SctDeviceRepair. Read from THIS block only, never from a settings file.
+                                     # Names: see Get-SctDeviceRepair.
     MinimumClientVersion     = ''    # e.g. '5.00.9128.1007'. Empty = report the version, judge nothing.
     MaxHardwareInventoryDays = 10    # warn when the last hardware inventory is older (classic client-health default)
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
     CertificateWarningDays   = 30    # warn when a management certificate expires within this many days
+    ClientCacheSizeMB        = 0     # the cache limit clients should have, in MB. 0 = report the size, judge nothing.
     RemovalTimeoutMinutes    = 15    # how long RemoveClient waits for the client service to disappear
+    ClientSetupPath          = ''    # where ReinstallClient finds ccmsetup.exe: a folder or the full path, e.g. '\server\SMS_CON\Client'.
+                                     # Empty = use %windir%\ccmsetup\ccmsetup.exe if a previous install left it; otherwise refuse.
+    ClientManagementPoint    = ''    # added as /mp:<name> so ccmsetup downloads the client files from that management point
+    ClientInstallProperty    = @()   # install properties, e.g. @('SMSSITECODE=CON', 'FSP=fsp01.contoso.com')
+    InstallTimeoutMinutes    = 30    # how long ReinstallClient waits for the client service to run
     SkipCheck                = @()   # check Ids to leave out, e.g. @('SCT.DEV.010')
     LocalPath                = ''    # folder for results.json and device.log. Empty = %ProgramData%\SccmToolkit\Device
     ResultShare              = ''    # \\server\share to copy the results file to. Empty = off.
     ResultUri                = ''    # https address to post the results to as JSON. Empty = off.
 }
-$script:SctDeviceBakedSetting = $null   # filled in by Export-SctDeviceScript when settings are baked into a file
-$script:SctDeviceVersion = '0.1.0'
+$script:SctDeviceVersion = '0.2.0'
 
 # =====================================================================================================
 # 2. Tables
@@ -57,6 +62,7 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.015'; Command = 'Test-SctDeviceUpdateSource';       Area = 'Ready to remove the client'; Priority = 'High' }
     [pscustomobject]@{ Id = 'SCT.DEV.016'; Command = 'Test-SctDeviceIntuneExtension';    Area = 'Ready to remove the client'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.018'; Command = 'Test-SctDeviceDnsRecord';          Area = 'Client health'; Priority = 'Medium' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -78,8 +84,11 @@ $script:SctDeviceRepairTable = @(
     [pscustomobject]@{ Name = 'DependentService';  Kind = 'Repair'; CheckId = 'SCT.DEV.005'; Command = 'Repair-SctDeviceDependentService';  Does = 'Takes BITS, Windows Update, WMI and Cryptographic Services out of the Disabled state.' }
     [pscustomobject]@{ Name = 'HardwareInventory'; Kind = 'Repair'; CheckId = 'SCT.DEV.006'; Command = 'Repair-SctDeviceHardwareInventory'; Does = 'Asks the client to run a hardware inventory cycle now.' }
     [pscustomobject]@{ Name = 'ProvisioningMode';  Kind = 'Repair'; CheckId = 'SCT.DEV.007'; Command = 'Repair-SctDeviceProvisioningMode';  Does = 'Takes the client out of provisioning mode.' }
+    [pscustomobject]@{ Name = 'ClientCacheSize';   Kind = 'Repair'; CheckId = 'SCT.DEV.008'; Command = 'Repair-SctDeviceClientCacheSize';   Does = 'Sets the client cache limit to ClientCacheSizeMB.' }
+    [pscustomobject]@{ Name = 'RefreshComplianceState'; Kind = 'Change'; CheckId = 'SCT.DEV.002'; Command = 'Update-SctDeviceComplianceState'; Does = 'Asks the client to send its full software update compliance state to the site again.' }
     # Kind 'Change': removes something for good. Same rule (must be named), but the step itself decides whether it
     # applies, because "the client is installed" is a fact, not a fault.
+    [pscustomobject]@{ Name = 'ReinstallClient';          Kind = 'Change'; CheckId = 'SCT.DEV.001'; Command = 'Install-SctDeviceClient';           Does = 'Runs ccmsetup.exe to install or reinstall the client when it is missing, its service will not run, or it is below MinimumClientVersion.' }
     [pscustomobject]@{ Name = 'RemoveClient';             Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClient';            Does = 'Runs the supported uninstall, ccmsetup.exe /uninstall, waits for the client service to go, and checks what is left.' }
     [pscustomobject]@{ Name = 'RemoveClientFolders';      Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientFolder';      Does = 'Deletes leftover client folders and SMSCFG.ini. Refused while the client is installed.' }
     [pscustomobject]@{ Name = 'RemoveClientRegistry';     Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientRegistry';    Does = 'Deletes leftover client registry keys. Refused while the client is installed.' }
@@ -203,6 +212,47 @@ function Invoke-SctDeviceClientMethod {
     Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName $MethodName -Arguments $Arguments -ErrorAction Stop
 }
 
+function Set-SctDeviceCacheSize {
+    <#
+    .SYNOPSIS
+    Sets the client cache limit in MB. Used by the repair ClientCacheSize only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][int] $SizeMB)
+    Get-CimInstance -Namespace 'root\ccm\SoftMgmtAgent' -ClassName 'CacheConfig' -ErrorAction Stop | Set-CimInstance -Property @{ Size = [uint32]$SizeMB } -ErrorAction Stop
+}
+
+function Invoke-SctDeviceComplianceRefresh {
+    <#
+    .SYNOPSIS
+    Calls the client's RefreshServerComplianceState. Used by the change RefreshComplianceState only.
+    #>
+    [CmdletBinding()]
+    param()
+    $store = New-Object -ComObject 'Microsoft.CCM.UpdatesStore' -ErrorAction Stop
+    $store.RefreshServerComplianceState()
+}
+
+function Get-SctDeviceHostName {
+    <#
+    .SYNOPSIS
+    Returns this computer's full DNS name.
+    #>
+    [CmdletBinding()]
+    param()
+    [System.Net.Dns]::GetHostEntry('').HostName
+}
+
+function Get-SctDeviceDnsAddress {
+    <#
+    .SYNOPSIS
+    Returns the addresses DNS gives for a name, as text. Throws when the name does not resolve.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Name)
+    [System.Net.Dns]::GetHostAddresses($Name) | ForEach-Object { $_.IPAddressToString }
+}
+
 function Start-SctDeviceProcess {
     <#
     .SYNOPSIS
@@ -261,34 +311,16 @@ function Read-SctDeviceChoice {
 function Get-SctDeviceSetting {
     <#
     .SYNOPSIS
-    Returns the settings in force: the defaults at the top of this file, then settings baked in at export, then a JSON file.
+    Returns the settings in force: a copy of the DEFAULTS block at the top of this file.
     .DESCRIPTION
-    Unknown names in the file are ignored with a warning. A name that looks like an attempt to switch a repair on
-    (Repair, Repairs, Fix) is refused with a warning: repairs are named on the command line only.
-    .PARAMETER SettingsPath
-    Optional JSON file holding any of the names in the defaults block.
+    There is no settings file. The copy is a plain hashtable so a check can be handed other values in a test.
     #>
     [CmdletBinding()]
-    param([string] $SettingsPath)
+    param()
     $setting = @{}
     foreach ($k in $script:SctDeviceDefault.Keys) { $setting[$k] = $script:SctDeviceDefault[$k] }
-    $layers = @()
-    if ($null -ne $script:SctDeviceBakedSetting) { $layers += , $script:SctDeviceBakedSetting }
-    if ($SettingsPath) {
-        if (-not (Test-Path -LiteralPath $SettingsPath)) { throw "Settings file not found: $SettingsPath" }
-        $layers += , (Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json)
-    }
-    foreach ($layer in $layers) {
-        foreach ($p in @($layer.PSObject.Properties)) {
-            if ($p.Name -match '^(Repair|Repairs|Fix)$') {
-                Write-Warning "Setting '$($p.Name)' ignored: a settings file cannot switch repairs on. Name them with -Repair or in the Repair line at the top of the script."
-            }
-            elseif ($setting.ContainsKey($p.Name)) { $setting[$p.Name] = $p.Value }
-            else { Write-Warning "Setting '$($p.Name)' is not known and was ignored." }
-        }
-    }
     $setting['SkipCheck'] = @($setting['SkipCheck'])
-    $setting['Repair'] = @($script:SctDeviceDefault['Repair'])
+    $setting['Repair'] = @($setting['Repair'])
     if (-not $setting['LocalPath']) {
         $root = $env:ProgramData
         if (-not $root) { $root = [IO.Path]::GetTempPath() }
@@ -584,10 +616,12 @@ function Test-SctDeviceClientCache {
     SCT.DEV.008. How large is the client cache and where is it?
     .DESCRIPTION
     READS: WMI root\ccm\SoftMgmtAgent, class CacheConfig (Size in MB, Location).
-    DECIDES: Skipped when no client. Info always: a fact for planning, nothing judged.
-    WHY: the cache folder is disk space that comes back when the client is removed.
+    DECIDES: Skipped when no client. With ClientCacheSizeMB at 0: Info, a fact for planning. With it set: Pass when
+    the limit equals it, Warning when it differs.
+    WHY: the cache folder is disk space that comes back when the client is removed; while clients stay, a cache
+    that is too small makes large deployments fail.
     .NOTES
-    Not yet run on a real device.
+    Repair: ClientCacheSize (only when named). Not yet run on a real device.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/manage/manage-clients#BKMK_ClientCache
     #>
@@ -600,7 +634,14 @@ function Test-SctDeviceClientCache {
     if ($cache.Count -eq 0) {
         return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Summary 'The client did not report its cache settings.'
     }
-    $data = [pscustomobject]@{ SizeMB = $cache[0].Size; Location = "$($cache[0].Location)" }
+    $want = [int]$Setting['ClientCacheSizeMB']
+    $data = [pscustomobject]@{ SizeMB = $cache[0].Size; Location = "$($cache[0].Location)"; ExpectedMB = $want }
+    if ($want -gt 0 -and [int]$cache[0].Size -ne $want) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Cache limit is $($cache[0].Size) MB; $want MB is expected."
+    }
+    if ($want -gt 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "Cache limit is $want MB, as expected."
+    }
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary "Cache limit $($cache[0].Size) MB at $($cache[0].Location)."
 }
 
@@ -815,8 +856,10 @@ function Test-SctDeviceUpdateSource {
     .DESCRIPTION
     READS: registry HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate: WUServer, AU\UseWUServer,
     AU\UseUpdateClassPolicySource and the four SetPolicyDrivenUpdateSourceFor* values.
-    DECIDES: Warning when the device is pointed at a WSUS server (UseWUServer = 1 with a server address) and no
-    update class is switched to Windows Update: such a device keeps asking a server that may be going away.
+    DECIDES: Warning when only some of the four update classes are set (Microsoft: a partial configuration is not
+    supported); Warning when all four are set but the primary switch AU\UseUpdateClassPolicySource is not 1 (Windows
+    then ignores them); Warning when the device is pointed at a WSUS server (UseWUServer = 1 with a server address)
+    and no update class is switched to Windows Update: such a device keeps asking a server that may be going away.
     Info otherwise, with the values.
     WHY: Microsoft states that from 2503 with the hotfix rollup, and 2509, the client no longer sets or removes
     these values; whoever removes the client owns them.
@@ -835,13 +878,23 @@ function Test-SctDeviceUpdateSource {
     $classPolicy = Get-SctDeviceRegistryValue -Path "$root\AU" -Name 'UseUpdateClassPolicySource'
     $classes = [ordered]@{}
     $toWu = 0
+    $set = 0
     foreach ($n in 'SetPolicyDrivenUpdateSourceForFeatureUpdates', 'SetPolicyDrivenUpdateSourceForQualityUpdates', 'SetPolicyDrivenUpdateSourceForDriverUpdates', 'SetPolicyDrivenUpdateSourceForOtherUpdates') {
         $v = Get-SctDeviceRegistryValue -Path $root -Name $n
         $classes[$n] = $v
+        if ($null -ne $v) { $set++ }
         if ($null -ne $v -and [int]$v -eq 0) { $toWu++ }
     }
-    $data = [pscustomobject]@{ WsusServer = $server; UseWsus = $use; UseUpdateClassPolicySource = $classPolicy; UpdateClassSource = [pscustomobject]$classes; ClassesFromWindowsUpdate = $toWu }
+    $data = [pscustomobject]@{ WsusServer = $server; UseWsus = $use; UseUpdateClassPolicySource = $classPolicy; UpdateClassSource = [pscustomobject]$classes; ClassesFromWindowsUpdate = $toWu; ClassesSet = $set }
     $wsus = ($null -ne $use -and [int]$use -eq 1 -and $server)
+    # Microsoft: configure all four update classes or none, and the per-class values only count when the
+    # primary switch AU\UseUpdateClassPolicySource is 1.
+    if ($set -gt 0 -and $set -lt 4) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Only $set of the 4 update classes have a scan source set. Windows Update does not support a partial configuration."
+    }
+    if ($set -eq 4 -and ($null -eq $classPolicy -or [int]$classPolicy -ne 1)) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary 'All four update classes have a scan source set, but the primary switch (AU\UseUpdateClassPolicySource) is not 1, so Windows ignores them.'
+    }
     if ($wsus -and $toWu -eq 0) {
         return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary 'Every update class is pointed at a WSUS server. These values stay behind when the client is removed.'
     }
@@ -874,6 +927,48 @@ function Test-SctDeviceIntuneExtension {
         return New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data ([pscustomobject]@{ Installed = $false }) -Summary 'The Intune Management Extension is not installed.'
     }
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data ([pscustomobject]@{ Installed = $true; Status = $svc.Status }) -Summary "The Intune Management Extension is installed, service $($svc.Status)."
+}
+
+function Test-SctDeviceDnsRecord {
+    <#
+    .SYNOPSIS
+    SCT.DEV.018. Does DNS point this computer's name at an address the computer really has?
+    .DESCRIPTION
+    READS: the computer's full DNS name; the addresses DNS returns for it; the addresses of its enabled network
+    adapters (WMI root\cimv2, Win32_NetworkAdapterConfiguration).
+    DECIDES: Pass when DNS returns at least one address the computer has. Warning when it returns only other
+    addresses (a stale record). Investigate when the name does not resolve or no adapter address is found.
+    WHY: client push, remote tools and wake-up reach a device by name; a stale DNS record sends them to another
+    machine. The classic client-health tools check the same thing.
+    .NOTES
+    Report only. On a device that is off the corporate network or on VPN a mismatch can be normal. Addresses are
+    in the result: keep results out of public places. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-site-systems-and-clients
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.018'; $name = 'DNS points to this computer'
+    $src = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-site-systems-and-clients'
+    $fqdn = "$(Get-SctDeviceHostName)"
+    $own = New-Object System.Collections.Generic.List[string]
+    foreach ($adapter in @(Get-SctDeviceCim -Namespace 'root\cimv2' -ClassName 'Win32_NetworkAdapterConfiguration' -Filter 'IPEnabled=TRUE')) {
+        foreach ($ip in @($adapter.IPAddress)) { if ($ip) { $own.Add("$ip") } }
+    }
+    $dns = @()
+    try { $dns = @(Get-SctDeviceDnsAddress -Name $fqdn) }
+    catch {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Data ([pscustomobject]@{ Name = $fqdn; DnsAddresses = @(); OwnAddresses = $own.ToArray() }) -Summary "The name $fqdn does not resolve in DNS: $($_.Exception.Message)"
+    }
+    $data = [pscustomobject]@{ Name = $fqdn; DnsAddresses = $dns; OwnAddresses = $own.ToArray() }
+    if ($own.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Data $data -Summary 'No address of an enabled network adapter was found.'
+    }
+    $match = @($dns | Where-Object { $own.Contains("$_") })
+    if ($match.Count -gt 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "DNS returns an address of this computer for $fqdn."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "DNS returns $($dns -join ', ') for $fqdn; this computer has $($own.ToArray() -join ', ')."
 }
 
 function Get-SctDeviceRemnantList {
@@ -1027,6 +1122,113 @@ function Repair-SctDeviceProvisioningMode {
     if ($PSCmdlet.ShouldProcess('Configuration Manager client', 'Leave provisioning mode')) {
         Invoke-SctDeviceClientMethod -MethodName 'SetClientProvisioningMode' -Arguments @{ bEnable = $false } | Out-Null
         'Client taken out of provisioning mode.'
+    }
+}
+
+function Repair-SctDeviceClientCacheSize {
+    <#
+    .SYNOPSIS
+    Repair ClientCacheSize: sets the client cache limit to the setting ClientCacheSizeMB.
+    .DESCRIPTION
+    CHANGES: the Size of the client's CacheConfig. Belongs to check SCT.DEV.008. Does nothing when
+    ClientCacheSizeMB is 0.
+    .NOTES
+    The client reads the new limit when its service next starts; this repair does not restart the service.
+    Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $want = [int]$Setting['ClientCacheSizeMB']
+    if ($want -le 0) { return 'ClientCacheSizeMB is not set; nothing to change.' }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client cache', "Set the limit to $want MB")) {
+        Set-SctDeviceCacheSize -SizeMB $want
+        "Cache limit set to $want MB; it applies when the client service next starts."
+    }
+}
+
+function Update-SctDeviceComplianceState {
+    <#
+    .SYNOPSIS
+    Change RefreshComplianceState: asks the client to send its full software update compliance state again.
+    .DESCRIPTION
+    CHANGES: nothing is configured; the client resends its update compliance to the site. Does nothing when the
+    client is not installed. The classic client-health tools do this on a schedule; here it runs only when named.
+    .NOTES
+    Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    if (-not (Test-SctDeviceClientPresent)) { return 'The client is not installed; nothing to refresh.' }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client', 'Resend software update compliance state')) {
+        Invoke-SctDeviceComplianceRefresh
+        'Compliance state refresh requested.'
+    }
+}
+
+function Install-SctDeviceClient {
+    <#
+    .SYNOPSIS
+    Change ReinstallClient: installs or reinstalls the Configuration Manager client with ccmsetup.exe.
+    .DESCRIPTION
+    ACTS WHEN one of these is true (otherwise it says so and does nothing):
+      - the client is not installed (service CcmExec does not exist);
+      - the client service exists but is not running (try the repair ClientService first: it is lighter);
+      - MinimumClientVersion is set and the installed client is below it.
+    CHANGES: runs ccmsetup.exe with the install properties from the settings, then waits (InstallTimeoutMinutes)
+    for the service CcmExec to exist and run.
+    WHERE ccmsetup.exe COMES FROM: setting ClientSetupPath (a folder or the full path; the site's Client share is
+    the usual place). When that is empty, %windir%\ccmsetup\ccmsetup.exe if an earlier install left it. When
+    neither exists the step refuses. Setting ClientManagementPoint adds /mp:<name>, which makes ccmsetup download
+    the client files from that management point.
+    .NOTES
+    For devices that only reach the internet, Microsoft's route is not this step: deploy ccmsetup.msi from Intune
+    with a CCMSETUPCMD line, or use the cloud management gateway. On a project moving away from Configuration
+    Manager, use this only while devices are meant to stay co-managed. Cannot be named together with RemoveClient.
+    Not yet run on a real device; how ccmsetup.exe reports back is not confirmed (it hands the install to a service
+    and returns early), which is why this step watches the client service instead of the exit code.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $svc = Get-SctDeviceService -Name 'CcmExec'
+    $reason = ''
+    if ($null -eq $svc) { $reason = 'the client is not installed' }
+    elseif ($svc.Status -ne 'Running') { $reason = "the client service is $($svc.Status)" }
+    else {
+        $min = "$($Setting['MinimumClientVersion'])"
+        if ($min) {
+            $client = @(Get-SctDeviceCim -Namespace 'root\ccm' -ClassName 'SMS_Client')
+            $version = ''
+            if ($client.Count -gt 0) { $version = "$($client[0].ClientVersion)" }
+            if (-not $version) { $reason = 'the client reports no version' }
+            elseif ([version]$version -lt [version]$min) { $reason = "client version $version is below $min" }
+        }
+    }
+    if (-not $reason) { return 'The client is installed, running and not below the minimum version; nothing to reinstall.' }
+    $setup = ''
+    $given = "$($Setting['ClientSetupPath'])"
+    if ($given) {
+        if ($given -match '(?i)ccmsetup\.exe$') { $setup = $given } else { $setup = Join-Path $given 'ccmsetup.exe' }
+    }
+    else { $setup = [Environment]::ExpandEnvironmentVariables('%windir%\ccmsetup\ccmsetup.exe') }
+    if (-not (Test-SctDevicePath -Path $setup)) { throw "ccmsetup.exe was not found at $setup. Set ClientSetupPath at the top of the script (or in a settings file) to the site's Client folder." }
+    $arguments = New-Object System.Collections.Generic.List[string]
+    $mp = "$($Setting['ClientManagementPoint'])"
+    $properties = @($Setting['ClientInstallProperty'] | Where-Object { $_ })
+    if ($mp -and @($properties | Where-Object { $_ -match '(?i)^/mp:' }).Count -eq 0) { $arguments.Add("/mp:$mp") }
+    foreach ($p in $properties) { $arguments.Add("$p") }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client', "ccmsetup.exe $($arguments.ToArray() -join ' ') (because $reason)")) {
+        $code = Start-SctDeviceProcess -FilePath $setup -ArgumentList $arguments.ToArray()
+        $tries = [int]([math]::Max(1, [int]$Setting['InstallTimeoutMinutes'] * 6))
+        for ($i = 0; $i -lt $tries; $i++) {
+            $now = Get-SctDeviceService -Name 'CcmExec'
+            if ($null -ne $now -and $now.Status -eq 'Running') { return "Reinstalled because $reason (ccmsetup exit code $code); the client service is running." }
+            Wait-SctDevice -Seconds 10
+        }
+        throw "ccmsetup.exe was started because $reason (exit code $code) but the client service is not running after $($Setting['InstallTimeoutMinutes']) minutes. See %windir%\ccmsetup\logs\ccmsetup.log."
     }
 }
 
@@ -1195,7 +1397,7 @@ function Invoke-SctDeviceCheck {
     .DESCRIPTION
     With no repair named, this command changes nothing on the device except its own results folder. A repair is
     named with -Repair, or in the Repair line of the DEFAULTS block at the top of the script; the two lists are added
-    together. A settings file cannot name one.
+    together.
 
     A repair runs when both are true: its name is in -Repair, and its check reported Fail or Warning. After a
     repair the check is run again and the new row replaces the old one. -WhatIf shows what each named repair
@@ -1212,8 +1414,6 @@ function Invoke-SctDeviceCheck {
     Names of repairs to allow, from Get-SctDeviceRepair. Default: none.
     .PARAMETER Force
     Run every named repair even when its check did not report a problem. Does nothing without -Repair.
-    .PARAMETER SettingsPath
-    JSON file that overrides defaults. It cannot switch repairs on.
     .PARAMETER NoSave
     Do not write results.json, the log, the share copy or the web post.
     .EXAMPLE
@@ -1226,15 +1426,16 @@ function Invoke-SctDeviceCheck {
     Run elevated: several reads and every repair need administrator rights. Not yet run on a real device.
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
-    param([string[]] $Repair = @(), [switch] $Force, [string] $SettingsPath, [switch] $NoSave)
+    param([string[]] $Repair = @(), [switch] $Force, [switch] $NoSave)
     $known = @($script:SctDeviceRepairTable | ForEach-Object { $_.Name })
     foreach ($r in $Repair) { if ($known -notcontains $r) { throw "Unknown repair '$r'. Known repairs: $($known -join ', ')." } }
-    $setting = Get-SctDeviceSetting -SettingsPath $SettingsPath
+    $setting = Get-SctDeviceSetting
     # Repairs listed in the DEFAULTS block at the top of the script count as named, the same as -Repair.
     foreach ($r in @($setting['Repair'])) {
         if ($known -notcontains $r) { throw "Unknown repair '$r' in the Repair line at the top of the script. Known repairs: $($known -join ', ')." }
         if ($Repair -notcontains $r) { $Repair += $r }
     }
+    if ($Repair -contains 'ReinstallClient' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ReinstallClient cannot be named together with RemoveClient or its clean-up steps.' }
     $folder = $setting['LocalPath']
     $rows = New-Object System.Collections.Generic.List[object]
     foreach ($check in $script:SctDeviceCheckTable) {
@@ -1259,7 +1460,8 @@ function Invoke-SctDeviceCheck {
         }
         else {
             try {
-                if ($def.Kind -eq 'Change') { $out = @(& $def.Command -Setting $setting) } else { $out = @(& $def.Command) }
+                $takesSetting = (Get-Command $def.Command).Parameters.ContainsKey('Setting')
+                if ($takesSetting) { $out = @(& $def.Command -Setting $setting) } else { $out = @(& $def.Command) }
                 if ($WhatIfPreference) { $entry.Outcome = 'WhatIf'; $entry.Message = $def.Does }
                 elseif ($out.Count -eq 0) { $entry.Outcome = 'Declined'; $entry.Message = 'Nothing was changed.' }
                 else {
@@ -1312,7 +1514,8 @@ function Export-SctDeviceScript {
     Writes ready-to-deploy files for one delivery route, holding ONLY the repairs you name.
     .DESCRIPTION
     The files are self-contained copies of this module with a short ending that runs the checks. Repairs named
-    with -Repair are written into the file; a file exported without -Repair can only check.
+    with -Repair are written into the file; a file exported without -Repair can only check. The limits and paths in
+    the files are the ones in the DEFAULTS block of this module at the moment of export: set them there first.
 
     Targets:
       IntuneRemediation   Detect-SccmToolkitDevice.ps1 and, when repairs are named, Remediate-SccmToolkitDevice.ps1.
@@ -1333,8 +1536,6 @@ function Export-SctDeviceScript {
     problem. For IntuneRemediation the detect file then always exits 1, so Intune always runs the repair file.
     .PARAMETER OutputPath
     Folder to write to. A subfolder named after the target is created in it.
-    .PARAMETER SettingsPath
-    JSON settings to bake into the files (limits, SkipCheck, ResultShare, ResultUri).
     .EXAMPLE
     Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -OutputPath .\out
     .NOTES
@@ -1350,8 +1551,7 @@ function Export-SctDeviceScript {
         [string] $Target,
         [string[]] $Repair = @(),
         [switch] $Force,
-        [Parameter(Mandatory = $true)][string] $OutputPath,
-        [string] $SettingsPath
+        [Parameter(Mandatory = $true)][string] $OutputPath
     )
     $targets = @($script:SctDeviceTargetTable | ForEach-Object { $_.Name })
     if (-not $Target) {
@@ -1371,16 +1571,13 @@ function Export-SctDeviceScript {
     $body = Get-Content -LiteralPath $source -Raw
     $cut = $body.LastIndexOf('# ===== MODULE ENDING')
     if ($cut -gt 0) { $body = $body.Substring(0, $cut) }
-    $baked = ''
-    if ($SettingsPath) {
-        $text = (Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 4 -Compress) -replace "'", "''"
-        $baked = "`$script:SctDeviceBakedSetting = ConvertFrom-Json '$text'`r`n"
-    }
     $repairList = "@($(@($Repair | ForEach-Object { "'$_'" }) -join ', '))"
     $checkIds = @($script:SctDeviceRepairTable | Where-Object { $Repair -contains $_.Name -and $_.Kind -eq 'Repair' } | ForEach-Object { "'$($_.CheckId)'" })
     $wantsRemoval = ($Repair -contains 'RemoveClient')
     $wantsCleanup = (@($Repair | Where-Object { $_ -like 'RemoveClient?*' }).Count -gt 0)
+    $wantsReinstall = ($Repair -contains 'ReinstallClient')
     if ($Force -and $Repair.Count -eq 0) { throw '-Force needs at least one repair named with -Repair.' }
+    if ($Repair -contains 'ReinstallClient' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ReinstallClient cannot be named together with RemoveClient or its clean-up steps.' }
     $forceText = ''
     if ($Force) { $forceText = ' -Force' }
     $stamp = "# Written by Export-SctDeviceScript $($script:SctDeviceVersion) for $Target. Repairs in this file: $(if ($Repair.Count) { $Repair -join ', ' } else { 'none' })$(if ($Force) { ' (forced: run on every device)' }).`r`n"
@@ -1396,7 +1593,9 @@ else { `$bad = @(`$rows | Where-Object { `$_.Status -eq 'Fail' }) }
 if (`$left.Count -gt 0 -and `$null -ne `$left[0].Data) {
     if (`$$wantsRemoval -and `$left[0].Data.ClientInstalled) { `$bad += `$left[0] }
     if (`$$wantsCleanup -and -not `$left[0].Data.ClientInstalled -and `$left[0].Data.RemnantCount -gt 0) { `$bad += `$left[0] }
+    if (`$$wantsReinstall -and -not `$left[0].Data.ClientInstalled) { `$bad += `$left[0] }
 }
+if (`$$wantsReinstall) { `$bad += @(`$rows | Where-Object { (`$_.Id -eq 'SCT.DEV.001' -and `$_.Status -eq 'Warning') -or (`$_.Id -eq 'SCT.DEV.002' -and `$_.Status -eq 'Fail') }) }
 if (`$bad.Count -gt 0 -or `$$([bool]$Force)) { exit 1 }
 exit 0
 "@
@@ -1418,20 +1617,20 @@ exit 0
     $command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File SccmToolkit-Device.ps1'
     switch ($Target) {
         'IntuneRemediation' {
-            & $save 'Detect-SccmToolkitDevice.ps1' ($stamp + $body + $baked + $detect)
-            if ($Repair.Count -gt 0) { & $save 'Remediate-SccmToolkitDevice.ps1' ($stamp + $body + $baked + $run) }
+            & $save 'Detect-SccmToolkitDevice.ps1' ($stamp + $body + $detect)
+            if ($Repair.Count -gt 0) { & $save 'Remediate-SccmToolkitDevice.ps1' ($stamp + $body + $run) }
             & $save 'README.txt' "Intune admin center > Devices > Manage devices > Scripts and remediations > Create script package.`r`nDetection script file: Detect-SccmToolkitDevice.ps1`r`nRemediation script file: Remediate-SccmToolkitDevice.ps1 (present only when repairs were named at export)`r`nRun this script using the logged-on credentials: No`r`nRun script in 64-bit PowerShell: Yes`r`n"
         }
         'ConfigMgrRunScript' {
-            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $baked + $run)
+            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $run)
             & $save 'README.txt' "Configuration Manager console > Software Library > Scripts > Create Script > import SccmToolkit-Device.ps1.`r`nThe script must be approved before it can run (Software Library > Scripts > Approve/Deny).`r`nRun it from Assets and Compliance > Device Collections > right-click a collection > Run Script.`r`n"
         }
         'GroupPolicy' {
-            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $baked + $run)
+            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $run)
             & $save 'README.txt' "Copy SccmToolkit-Device.ps1 to a share that computer accounts can read.`r`nStartup script: Group Policy Management > edit the policy > Computer Configuration > Policies > Windows Settings > Scripts > Startup > PowerShell Scripts.`r`nOr a scheduled task: Computer Configuration > Preferences > Control Panel Settings > Scheduled Tasks, run as SYSTEM:`r`n$command`r`n"
         }
         default {
-            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $baked + $run)
+            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $run)
             & $save 'Install.cmd' "@echo off`r`n$command`r`nexit /b %ERRORLEVEL%`r`n"
             & $save 'README.txt' "Install command: Install.cmd`r`nRuns as: System`r`nDetection rule: file exists, %ProgramData%\SccmToolkit\Device\results.json`r`nIntune Win32 app: wrap this folder with the Microsoft Win32 Content Prep Tool first.`r`nConfiguration Manager: use this folder as the content source of a package or an application.`r`n"
         }

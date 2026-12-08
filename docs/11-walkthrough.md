@@ -17,7 +17,7 @@ Checks never change anything. A repair or a removal runs only when you name it, 
 | `-Repair <names>` when you export | Files for Intune, Configuration Manager or Group Policy |
 | The `Repair` line in the DEFAULTS block at the top of `SccmToolkit.Device.psm1` | You want a copy of the script that always allows the same repairs |
 
-A settings file can change limits. It can never switch a repair on.
+There is no settings file. Limits and paths are set in the same block at the top of the script.
 
 ## Step 1. Get the toolkit onto a PC
 
@@ -69,28 +69,30 @@ or `Failed`, with a message.
 
 ## Step 4. Change a limit (optional)
 
-Either edit the DEFAULTS block at the top of `SccmToolkit.Device.psm1`, or leave it alone and write a small file:
-
-```json
-{ "MaxHardwareInventoryDays": 14, "MinFreeDiskGB": 20, "ResultShare": "\\\\server\\share\\SccmToolkit" }
-```
+Open `C:\SCCM-Toolkit-v14\src\SccmToolkit.Device\SccmToolkit.Device.psm1` in an editor. The DEFAULTS block is at
+the top; each line has a comment saying what it does. For example:
 
 ```powershell
-Invoke-SctDeviceCheck -SettingsPath .\settings.json
+    MaxHardwareInventoryDays = 14
+    MinFreeDiskGB            = 20
+    ResultShare              = '\server\share\SccmToolkit'
 ```
+
+Save, then load it again: `Import-Module "C:\SCCM-Toolkit-v14\src\SccmToolkit.Device\SccmToolkit.Device.psd1" -Force`.
 
 `ResultShare` makes every run also copy its results file to that share as `<computer name>.json`. The share
 needs write access for the account the script runs as (for Intune and Group Policy that is the computer
-account).
+account). For another customer's values, keep a separate copy of the toolkit folder.
 
 ## Step 5. Make the files for your delivery route
 
 ```powershell
 Export-SctDeviceScript -OutputPath C:\SCCM-Toolkit-v14\out                 # asks where it will be used
-Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -SettingsPath .\settings.json -OutputPath C:\SCCM-Toolkit-v14\out
+Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -OutputPath C:\SCCM-Toolkit-v14\out
 ```
 
-Each export writes a folder named after the route, with the script file or files and a `README.txt`.
+Each export writes a folder named after the route, with the script file or files and a `README.txt`. The files
+carry the limits and paths of the DEFAULTS block as it is when you export, so do step 4 first.
 
 ### Intune Remediations
 

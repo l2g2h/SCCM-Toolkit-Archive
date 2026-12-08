@@ -121,6 +121,22 @@ Each half keeps its own status words (the site: Pass, Warning, Fail, Info, Inves
 
 The page holds server names, the site code and device counts of a tenant. Keep it out of public places and out of GitHub.
 
+## One folder of reports from a run
+
+Draft; **not yet run on the files of a real run**.
+
+```powershell
+.\Export-SccmReportSet.ps1 -ResultPath .\Output\<time stamp>\results.json -PreparedFor 'Contoso' -PreparedBy 'Your name'
+```
+
+Writes a folder `report` next to the results file and prints the path of `index.html` to open. The summary page
+shows the counts and what needs attention, and links to: `findings.html` (every site check), `site-documentation.html`
+(what is there), `Assessment.docx` (the Word document; `-NoWord` leaves it out), and, when you give it the data,
+`combined.html` (`-PackResultPath <the Intune pack's results.json>`) and `devices.html`
+(`-DeviceResultPath <folder or share of device results>`). `-Path` puts the folder somewhere else. Nothing is read
+from the site, the tenant or a device: only result files. The folder holds names from the runs: keep it out of
+public places.
+
 ## Site documentation: what is there
 
 Draft, added in 0.14.0; **not yet run on the rows of a real site**.

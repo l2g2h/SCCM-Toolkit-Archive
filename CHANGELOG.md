@@ -2,6 +2,12 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Report set (unreleased draft)
+
+- `Export-SccmReportSet.ps1`: one command that builds a folder of reports from a run: a summary page linking the
+  findings, the site documentation, the Word document and, when their data is given, the combined page and the
+  device report.
+
 ## Word module 0.1.0 (unreleased draft)
 
 - New module `src/SccmToolkit.Word`: `Export-SctWordReport` writes the assessment (and optionally device results)

@@ -1,0 +1,159 @@
+<#
+.SYNOPSIS
+Builds one folder of reports from a finished assessment run: a summary page that links to everything else.
+
+.DESCRIPTION
+WHAT IT DOES, in numbered steps shown on screen:
+  1. Reads the site results of a run (results.json written by Invoke-SccmAssessment.ps1).
+  2. Writes the findings page (findings.html) and the site documentation (site-documentation.html and .json).
+  3. When -PackResultPath is given, writes the combined page of site checks and Intune tests (combined.html).
+  4. When -DeviceResultPath is given, writes the device report (devices.html and devices.csv).
+  5. Writes the Word document (Assessment.docx) unless -NoWord is given.
+  6. Writes index.html: the counts, the findings that need attention, and a link to each of the files above.
+
+WHAT IT CHANGES: nothing on a site, tenant or device. It reads result files and writes the report folder.
+
+All files hold server names, the site code, account and computer names from the runs. Keep the folder out of
+public places.
+
+.PARAMETER ResultPath
+The results.json of a site assessment run.
+
+.PARAMETER Path
+Folder to write the report set to. Default: a folder "report" next to the results file.
+
+.PARAMETER PackResultPath
+The results.json written by Invoke-CmMigrationPack.ps1 (the Intune side). Optional.
+
+.PARAMETER DeviceResultPath
+Folder or share holding the device module's results files. Optional.
+
+.PARAMETER Title
+Title of the summary page and the Word document.
+
+.PARAMETER PreparedFor
+Organization the reports are for.
+
+.PARAMETER PreparedBy
+Who prepared them.
+
+.PARAMETER NoWord
+Do not write the Word document.
+
+.EXAMPLE
+.\Export-SccmReportSet.ps1 -ResultPath .\Output\20261207-124200\results.json -PreparedFor 'Contoso'
+
+.EXAMPLE
+.\Export-SccmReportSet.ps1 -ResultPath .\Output\20261207-124200\results.json -PackResultPath .\PackOutput\20261207-130000\results.json -DeviceResultPath \\server\share\SccmToolkit
+
+.NOTES
+DRAFT: first version, for the maintainer to try. Built from made-up data; not yet run on the files of a real run.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string] $ResultPath,
+    [string] $Path,
+    [string] $PackResultPath,
+    [string] $DeviceResultPath,
+    [string] $Title = 'Configuration Manager assessment',
+    [string] $PreparedFor = '',
+    [string] $PreparedBy = '',
+    [switch] $NoWord
+)
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+function Write-Step { param([string] $Text) Write-Host $Text }
+
+if (-not (Test-Path -LiteralPath $ResultPath)) { throw "Results file not found: $ResultPath" }
+$ResultPath = (Resolve-Path -LiteralPath $ResultPath).Path
+if (-not $Path) { $Path = Join-Path (Split-Path -Path $ResultPath -Parent) 'report' }
+if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+$Path = (Resolve-Path -LiteralPath $Path).Path
+
+Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit\SccmToolkit.psd1') -Force
+$encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+$files = New-Object System.Collections.Generic.List[object]
+
+Write-Step '[1/6] Reading the site results'
+$rows = @(Import-SctResult -Path $ResultPath)
+Write-Step "      $($rows.Count) checks"
+
+Write-Step '[2/6] Findings page and site documentation'
+$rows | Export-SctHtmlReport -Path (Join-Path $Path 'findings.html') -Title $Title | Out-Null
+$files.Add([pscustomobject]@{ File = 'findings.html'; Text = 'Findings'; About = 'Every site check, the ones that need attention first.' })
+Export-SctSiteDocumentation -Result $rows -Path $Path | Out-Null
+$files.Add([pscustomobject]@{ File = 'site-documentation.html'; Text = 'Site documentation'; About = 'What is on the site, by area, without judgement. The same content as data: site-documentation.json.' })
+
+Write-Step '[3/6] Combined page with the Intune results'
+if ($PackResultPath) {
+    if (-not (Test-Path -LiteralPath $PackResultPath)) { throw "Pack results file not found: $PackResultPath" }
+    Export-SctCombinedReport -SiteResultPath $ResultPath -PackResultPath $PackResultPath -Path (Join-Path $Path 'combined.html') | Out-Null
+    $files.Add([pscustomobject]@{ File = 'combined.html'; Text = 'Site and Intune side by side'; About = 'The topics where a site check and an Intune test answer the same question, then both lists.' })
+}
+else { Write-Step '      skipped: no -PackResultPath given' }
+
+Write-Step '[4/6] Device report'
+$deviceCount = $null
+if ($DeviceResultPath) {
+    if (-not (Test-Path -LiteralPath $DeviceResultPath)) { throw "Device results folder not found: $DeviceResultPath" }
+    Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Device\SccmToolkit.Device.psd1') -Force
+    $deviceReport = Export-SctDeviceReport -Path $DeviceResultPath -OutputPath $Path
+    $deviceCount = $deviceReport.Devices
+    $files.Add([pscustomobject]@{ File = 'devices.html'; Text = 'Devices'; About = "$deviceCount device(s): a line per device, a count per check, the rows that need a look. For Excel: devices.csv." })
+}
+else { Write-Step '      skipped: no -DeviceResultPath given' }
+
+Write-Step '[5/6] Word document'
+if (-not $NoWord) {
+    Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
+    $word = @{ Result = $rows; Path = (Join-Path $Path 'Assessment.docx'); Title = $Title; PreparedFor = $PreparedFor; PreparedBy = $PreparedBy }
+    if ($DeviceResultPath) { $word['DeviceResultPath'] = $DeviceResultPath }
+    Export-SctWordReport @word | Out-Null
+    $files.Add([pscustomobject]@{ File = 'Assessment.docx'; Text = 'Word document'; About = 'The assessment as one document to hand over.' })
+}
+else { Write-Step '      skipped: -NoWord' }
+
+Write-Step '[6/6] Summary page'
+$order = 'Fail', 'Warning', 'Investigate', 'Pass', 'Info', 'Skipped'
+$statusRank = @{ Fail = 0; Warning = 1; Investigate = 2 }
+$priorityRank = @{ High = 0; Medium = 1; Low = 2 }
+$siteCodes = @($rows | ForEach-Object { $p = $_.PSObject.Properties['SiteCode']; if ($null -ne $p) { [string]$p.Value } } | Where-Object { $_ } | Sort-Object -Unique)
+$attention = @($rows | Where-Object { $statusRank.ContainsKey([string]$_.Status) } | Sort-Object { $statusRank[[string]$_.Status] }, { $pr = [string]$_.Priority; if ($priorityRank.ContainsKey($pr)) { $priorityRank[$pr] } else { 9 } }, Id)
+$b = New-Object System.Text.StringBuilder
+[void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>")
+[void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b;max-width:70rem}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Pass{color:#0b6a0b}.note{color:#555;font-size:.85rem}ul.files li{margin:.4rem 0}</style></head><body>')
+[void]$b.AppendLine("<h1>$(& $encode $Title)</h1>")
+$line = "Written $((Get-Date).ToString('yyyy-MM-dd HH:mm'))."
+if ($siteCodes.Count -gt 0) { $line = "Site $(& $encode ($siteCodes -join ', ')). $line" }
+if ($PreparedFor) { $line = "Prepared for $(& $encode $PreparedFor). $line" }
+if ($PreparedBy) { $line = "$line Prepared by $(& $encode $PreparedBy)." }
+[void]$b.AppendLine("<p class=`"note`">$line Read-only assessment: nothing was changed.</p>")
+[void]$b.Append('<p class="tiles">')
+foreach ($s in $order) {
+    $n = @($rows | Where-Object { [string]$_.Status -eq $s }).Count
+    if ($n -gt 0) { [void]$b.Append("<span class=`"$s`">${s}: $n</span>") }
+}
+[void]$b.AppendLine('</p>')
+[void]$b.AppendLine('<h2>The reports in this folder</h2><ul class="files">')
+foreach ($f in $files) { [void]$b.AppendLine("<li><a href=`"$($f.File)`">$(& $encode $f.Text)</a>: $(& $encode $f.About)</li>") }
+[void]$b.AppendLine('</ul>')
+[void]$b.AppendLine('<h2>What needs attention</h2>')
+if ($attention.Count -eq 0) { [void]$b.AppendLine('<p>No check ended in Fail or Warning, and every check could be judged.</p>') }
+else {
+    [void]$b.AppendLine('<table><tr><th>Check</th><th>Result</th><th>Priority</th><th>What was found</th></tr>')
+    foreach ($row in $attention) {
+        [void]$b.AppendLine("<tr><td>$(& $encode $row.Name)<br><span class=`"note`">$(& $encode $row.Id)</span></td><td class=`"$($row.Status)`">$($row.Status)</td><td>$(& $encode $row.Priority)</td><td>$(& $encode $row.Summary)</td></tr>")
+    }
+    [void]$b.AppendLine('</table>')
+}
+$unverified = @($rows | Where-Object { $p = $_.PSObject.Properties['Verified']; -not ($null -ne $p -and [bool]$p.Value) }).Count
+[void]$b.AppendLine("<p class=`"note`">$unverified of $($rows.Count) checks have not yet been confirmed against the Configuration Manager console by the toolkit's maintainers. Treat their findings as leads to confirm.</p>")
+[void]$b.AppendLine('</body></html>')
+$index = Join-Path $Path 'index.html'
+[System.IO.File]::WriteAllText($index, $b.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+
+Write-Step "Report set: $Path"
+Write-Step "Open:       $index"
+[pscustomobject]@{ Folder = $Path; Index = $index; Files = @($files | ForEach-Object { $_.File }) }

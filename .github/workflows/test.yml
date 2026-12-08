@@ -80,15 +80,9 @@ jobs:
           $result | Format-List Id, Version, IsValid, Risk, Errors, Warnings, Findings
           "Tests: $(@($result.TestIds).Count)"
           if (-not $result.IsValid) { throw 'The pack is not valid.' }
-          if (@($result.TestIds).Count -lt 31) { throw 'The pack lists fewer tests than expected.' }
-          # The second pack shows an imported site assessment; its tests are generated from the site module.
-          $site = Test-MtPack ./maester-pack/configmgr-site
-          $site | Format-List Id, Version, IsValid, Risk, Errors, Warnings, Findings
-          "Tests: $(@($site.TestIds).Count)"
-          if (-not $site.IsValid) { throw 'The site pack is not valid.' }
-          if (@($site.TestIds).Count -lt 56) { throw 'The site pack lists fewer tests than expected.' }
-      # Runs the site pack inside Maester against a made-up results file and checks the mapping of every status.
-      - name: Run the site pack offline
+          if (@($result.TestIds).Count -lt 87) { throw 'The pack lists fewer tests than expected (31 Intune and Entra tests plus 56 imported site tests).' }
+      # Runs the pack's imported site tests inside Maester against a made-up results file and checks every mapping.
+      - name: Run the imported site tests offline
         shell: pwsh
         run: ./tests/SitePack.OfflineRun.ps1 -MaesterModule "$env:RUNNER_TEMP/maester/powershell/Maester.psd1"
       # Runs the Intune pack inside Maester against made-up Graph answers: a configured tenant, an empty one,

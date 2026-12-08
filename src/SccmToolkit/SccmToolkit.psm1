@@ -4465,6 +4465,9 @@ function Export-SctCombinedReport {
     $pack = @([System.IO.File]::ReadAllText($packFile) | ConvertFrom-Json)
     # ConvertFrom-Json hands a top-level list back as one object in Windows PowerShell 5.1; flatten it.
     $pack = @($pack | ForEach-Object { $_ })
+    # Since pack 0.5.0 the pack also holds the imported site checks (MP.CMMIG.9xxx). This page already shows the
+    # site checks from their own results file, so those rows are left out here; otherwise each would count twice.
+    $pack = @($pack | Where-Object { "$($_.Id)" -notmatch '^MP\.CMMIG\.9\d+$' })
 
     $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
     # Pack details are markdown. Shown as plain text: bold markers dropped, line breaks kept.

@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-Runs the site pack for Maester against a made-up results file and checks every mapping. No site, no sign-in.
+Runs the pack's imported site assessment tests (MP.CMMIG.9xxx) in Maester against a made-up results file and
+checks every mapping. No site, no sign-in.
 
 .DESCRIPTION
 WHY: the unit tests check that the generated test files match the module. They cannot check what Maester makes
@@ -42,18 +43,22 @@ try {
     $rows | Export-SctResult -Path (Join-Path $work 'results.json') | Out-Null
 
     Push-Location $work
-    try { $results = @(Invoke-MtTest -Path (Join-Path $root 'maester-pack/configmgr-site')) }
+    try { $results = @(Invoke-MtTest -Path (Join-Path $root 'maester-pack/configmgr-migration')) }
     finally { Pop-Location }
 
+    # Test Ids come from the fixed numbers in tools/site-check-numbers.json.
+    $numbers = Get-Content -LiteralPath (Join-Path $root 'tools/site-check-numbers.json') -Raw | ConvertFrom-Json
+    $idOf = { param($check) "MP.CMMIG.$($numbers.PSObject.Properties[$check].Value)" }
     $expected = [ordered]@{
-        'MP.CMSITE.SITE001' = @{ Result = 'Passed'; Starts = 'Pass:' }
-        'MP.CMSITE.SITE002' = @{ Result = 'Failed'; Starts = 'Fail:' }
-        'MP.CMSITE.SUP003'  = @{ Result = 'Failed'; Starts = 'Warning:' }
-        'MP.CMSITE.REPL001' = @{ Result = 'Passed'; Starts = 'Info:'; Severity = 'Info' }
-        'MP.CMSITE.SRV001'  = @{ Result = 'Investigate'; Starts = 'Investigate:' }
-        'MP.CMSITE.BG001'   = @{ Result = 'Skipped' }
-        'MP.CMSITE.ACCT001' = @{ Result = 'Skipped' }
+        (& $idOf 'SCT.SITE.001') = @{ Result = 'Passed'; Starts = 'Pass:' }
+        (& $idOf 'SCT.SITE.002') = @{ Result = 'Failed'; Starts = 'Fail:'; Severity = 'High' }
+        (& $idOf 'SCT.SUP.003')  = @{ Result = 'Failed'; Starts = 'Warning:' }
+        (& $idOf 'SCT.REPL.001') = @{ Result = 'Passed'; Starts = 'Info:'; Severity = 'Info' }
+        (& $idOf 'SCT.SRV.001')  = @{ Result = 'Investigate'; Starts = 'Investigate:' }
+        (& $idOf 'SCT.BG.001')   = @{ Result = 'Skipped' }
+        (& $idOf 'SCT.ACCT.001') = @{ Result = 'Skipped' }
     }
+    $results = @($results | Where-Object { "$($_.Id)" -match '^MP\.CMMIG\.9\d+$' })
     if ($results.Count -lt 56) { throw "The pack returned $($results.Count) rows; 56 or more were expected." }
     foreach ($id in $expected.Keys) {
         $row = $results | Where-Object { $_.Id -eq $id } | Select-Object -First 1
@@ -66,14 +71,12 @@ try {
         }
         if ($want.ContainsKey('Severity') -and "$($row.Severity)" -ne $want.Severity) { throw "$id has severity $($row.Severity); expected $($want.Severity)." }
     }
-    $high = $results | Where-Object { $_.Id -eq 'MP.CMSITE.SITE002' } | Select-Object -First 1
-    if ("$($high.Severity)" -ne 'High') { throw "MP.CMSITE.SITE002 has severity $($high.Severity); expected High (the check's priority)." }
-
     # No results file at all: every row must say it could not run, as Investigate.
     Remove-Item -LiteralPath (Join-Path $work 'results.json') -Force
     Push-Location $work
-    try { $empty = @(Invoke-MtTest -Path (Join-Path $root 'maester-pack/configmgr-site')) }
+    try { $empty = @(Invoke-MtTest -Path (Join-Path $root 'maester-pack/configmgr-migration')) }
     finally { Pop-Location }
+    $empty = @($empty | Where-Object { "$($_.Id)" -match '^MP\.CMMIG\.9\d+$' })
     $notInvestigate = @($empty | Where-Object { "$($_.Result)" -ne 'Investigate' })
     if ($notInvestigate.Count -gt 0) { throw "With no results file, $($notInvestigate.Count) rows did not end as Investigate (first: $($notInvestigate[0].Id) = $($notInvestigate[0].Result))." }
     'Site pack offline run: OK'

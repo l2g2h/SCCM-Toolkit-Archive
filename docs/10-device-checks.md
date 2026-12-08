@@ -76,6 +76,10 @@ management or a cutover, Medium needs cleanup or a decision, Low is a fact for p
 
 | SCT.DEV.018 | DNS points to this computer (Medium) | the computer's DNS name, DNS, its adapter addresses | Pass when DNS returns one of its addresses; Warning on a stale record; Investigate when the name does not resolve | |
 | SCT.DEV.019 | Cloud Kerberos trust tickets (Low) | dsregcmd /status: AzureAdPrt, CloudTgt, OnPremTgt | Info always (report only). Windows shows these lines only to a signed-in user, so a run as SYSTEM reports that they were not shown. Pairs with pack test MP.CMMIG.3003 | |
+| SCT.DEV.020 | Windows restarted recently (Medium) | WMI Win32_OperatingSystem LastBootUpTime | Warning when more than `MaxDaysSinceRestart` days ago; Pass otherwise | |
+| SCT.DEV.021 | No device has a driver problem (Low) | WMI Win32_PnPEntity, error code not 0 (22, disabled by a person, left out) | Warning with up to ten names and codes; Pass when none | |
+| SCT.DEV.022 | Client log files are large enough (Low) | Registry HKLM\SOFTWARE\Microsoft\CCM\Logging\@Global LogMaxSize, LogMaxHistory | Skipped when no client; Warning when below `ClientLogSizeKB`; Pass otherwise | ClientLogSize |
+| SCT.DEV.023 | Windows Update scanned recently (Medium) | The Windows Update agent's LastSearchSuccessDate | Warning when older than `MaxUpdateScanDays` or never; Investigate when the agent cannot be asked | UpdateScanPolicyFile, UpdateScanPolicyFileAnyDevice |
 
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
@@ -90,6 +94,9 @@ A check that throws becomes an Investigate row; it never stops the run. Skipped 
 | HardwareInventory | SCT.DEV.006 | Asks the client to start a hardware inventory cycle |
 | ProvisioningMode | SCT.DEV.007 | Calls the client's SetClientProvisioningMode with false |
 | ClientCacheSize | SCT.DEV.008 | Sets the cache limit to `ClientCacheSizeMB` (applies when the client service next starts) |
+| ClientLogSize | SCT.DEV.022 | Sets the size limit of the client's log files to `ClientLogSizeKB` (applies when the client service next starts) |
+| UpdateScanPolicyFile | SCT.DEV.023 | On a domain-joined device only: keeps a copy of the local Group Policy file (`registry.pol`), deletes it and runs `gpupdate /force`. Refused on a device with no domain |
+| UpdateScanPolicyFileAnyDevice | SCT.DEV.023 | The classic tool's form: deletes `registry.pol` on any device, keeps no copy, runs `gpupdate /force`. On a device with no domain, locally set policies in that file are lost |
 | RefreshComplianceState | (a change, no check) | Asks the client to resend its software update compliance state |
 
 ## Reinstalling the client (a change, only when named)
@@ -119,10 +126,19 @@ https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-
 
 ### What the classic client-health tool covers that this module does not yet
 
-Built from that list: the cache size check and repair, the DNS record check, and the compliance state refresh
-(each repair only when named). Still not built, listed so the gap is visible: client log size, display and other
-driver checks, a required-updates share, the local client database check, the Windows Update agent handler
-repair, a restart reminder for the user, and running any of it automatically on every run.
+Built from that list: the cache size check and repair, the DNS record check, the compliance state refresh, and
+(chosen by the maintainer on 2026-12-08) days since restart, driver problems, client log size with its repair,
+and update scan age with two repairs (each repair only when named).
+
+About the two update scan repairs: the classic tool treats a scan that keeps failing as a damaged local Group
+Policy file, deletes `%windir%\System32\GroupPolicy\Machine\registry.pol` and runs `gpupdate /force`. Group
+Policy rebuilds the file on a domain-joined device. On a device with no domain nothing rebuilds it, and policies
+set in local Group Policy on that computer are gone (settings from Intune are not in that file). The maintainer
+chose to have both a guarded form (domain-joined only, a copy is kept) and the classic form. Neither is a
+general cure for a device that does not scan; try them with `-WhatIf` first.
+
+Still not built, listed so the gap is visible: a required-updates share, the local client database check, a
+restart prompt for the user, and running any of it automatically on every run.
 
 ## Removing the client (changes, each only when named)
 
@@ -166,6 +182,9 @@ edit a copy of the script. Exported files carry the block as it is at the moment
 |---|---|---|
 | Repair | none | Repairs and changes allowed on every run. |
 | ClientCacheSizeMB | 0 | The cache limit clients should have. 0: report it, judge nothing |
+| MaxDaysSinceRestart | 7 | The classic client-health tool's default (chosen 2026-12-08) |
+| ClientLogSizeKB | 4096 | The classic client-health tool's default (chosen 2026-12-08) |
+| MaxUpdateScanDays | 30 | The classic client-health tool's default (chosen 2026-12-08) |
 | MinimumClientVersion | empty | Empty: report the version, judge nothing |
 | MaxHardwareInventoryDays | 10 | The classic client-health tool's default |
 | MinFreeDiskGB | 10 | The classic client-health tool's default |

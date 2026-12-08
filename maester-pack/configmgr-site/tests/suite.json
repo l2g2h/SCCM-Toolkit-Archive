@@ -1,9 +1,0 @@
-{
-  "Id": "CMSITE.Assessment",
-  "Name": "Configuration Manager site assessment (imported)",
-  "Source": "Custom",
-  "Tags": [
-    "ConfigMgrSite"
-  ],
-  "RequiresMaester": "3.0"
-}

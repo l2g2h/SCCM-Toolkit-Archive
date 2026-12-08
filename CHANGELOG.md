@@ -2,6 +2,28 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Pack 0.5.0: one pack; site module 0.14.2 (unreleased, not yet run against a tenant or with a real site's results)
+
+- **One pack, one code** (maintainer's decision): the draft second pack `maester-pack/configmgr-site` is gone. Its
+  56 imported site assessment tests are now `MP.CMMIG.9001` onwards in `maester-pack/configmgr-migration`. Each
+  site check keeps its number for good (`tools/site-check-numbers.json`).
+- **Fix ratings**: the 26 site checks that can end in a finding carry Maester's UserImpact and ImplementationCost,
+  each value set by the maintainer.
+- Run script: `-SiteResultsPath <results.json>` gives the imported tests their file; `-SiteOnly` runs only them,
+  with no sign-in. Maester's own HTML report is not built (it needs the pack installed; open decision).
+- Site module 0.14.2: the combined page leaves out the pack's imported site rows, which it already shows from the
+  site's own results file.
+- `docs/16`: all twelve Intune and device pack pages are now read.
+
+## Device module 0.4.0 (unreleased, not yet run on a real device)
+
+- Four checks from the classic client-health list, chosen by the maintainer: `SCT.DEV.020` Windows restarted
+  recently (7 days), `021` no device has a driver problem, `022` client log files are large enough (4,096 KB),
+  `023` Windows Update scanned recently (30 days). 23 checks. The limits are in the DEFAULTS block.
+- Three repairs, each only when named: `ClientLogSize`, and for a scan that is too old `UpdateScanPolicyFile`
+  (domain-joined devices only, keeps a copy) and `UpdateScanPolicyFileAnyDevice` (the classic tool's form). Both
+  delete the computer's local Group Policy file; read docs/10 before naming either.
+
 ## Word module 0.1.1 (unreleased)
 
 - **Fixed**: `Export-SctWordReport -ResultPath <results.json>` took the file itself for a result row and wrote a

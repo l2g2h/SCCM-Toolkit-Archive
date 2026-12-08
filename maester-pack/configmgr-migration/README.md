@@ -2,7 +2,7 @@
 
 The Microsoft 365 half of the SCCM-Toolkit assessment. The `SccmToolkit` module in this repository reads the on-premises site; this pack reads what Intune and Microsoft Entra ID see of the same devices. It is a pack for [Maester](https://github.com/maester365/maester) 3.0 or later and only reads.
 
-Status: version 0.4.0, thirty-one tests (twenty-four new code, seven that run an existing Maester test). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
+Status: version 0.5.0. Thirty-one tests of Intune and Microsoft Entra ID (twenty-four new code, seven that run an existing Maester test) and fifty-six that show an imported site assessment (see "The imported site assessment" below). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
 
 ## What it tests
 
@@ -64,6 +64,35 @@ Each test has a page beside it (`tests\Test.MP.CMMIG.<n>.md`) that says what it 
 
 The full plan, with the rows still to build, is in [docs/08-microsoft-365-pack-plan.md](../../docs/08-microsoft-365-pack-plan.md).
 
+## The imported site assessment (tests 9001 and up)
+
+The `SccmToolkit` module assesses the on-premises site and writes `results.json`. Tests `MP.CMMIG.9001` onwards, one for each site check, show those results as Maester rows, so the site and the tenant appear in one Maester result set. They do **not** connect to the site; they read the file. (One pack with one code was the maintainer's choice on 2026-12-08; a draft second pack existed for one day and is gone.) A later version may read the site live through a Maester connector; that needs the site module on the PowerShell Gallery and is on the roadmap ([docs/07](../../docs/07-status-and-roadmap.md)).
+
+Where the file is: give `-SiteResultsPath` to the run script, or set `ConfigMgrSite.ResultsPath` under `GlobalSettings` in `maester-config.json`, or copy `results.json` into the folder you run from. With no file, these 56 rows end as Investigate ("could not run") and say why.
+
+How the toolkit's words appear in Maester (maintainer's decision 2026-12-08, "use Maester's system fully"; **a review item after the first live runs**):
+
+| Toolkit status | Maester result | Notes |
+|---|---|---|
+| Pass | Passed | |
+| Fail | Failed | Result text starts "Fail:" |
+| Warning | Failed | Result text starts "Warning:". Both are decided findings; Maester keeps Investigate for what a person must decide |
+| Info | Passed | Reported with severity Info |
+| Investigate | Investigate | The toolkit could not judge or could not run the check |
+| Skipped | Skipped | Nothing to judge |
+| check not in the file | Skipped | An older toolkit version made the file |
+| no results file | Investigate | The test could not run |
+
+- **Severity** is the check's Priority (High, Medium, Low), or Info for an information row. It is set when the test runs, not in the test's attribute: Maester lets the attribute win, which would hide Info. The cost is that Maester's test list shows no severity for these tests before a run.
+- **UserImpact** (how much end users notice the fix) and **ImplementationCost** (the effort of the fix) are set for the 26 checks that can end in a finding. The maintainer chose each value on 2026-12-08; they are in the table at the top of `tools/Build-SctMaesterPack.ps1`. Checks that only inform have none.
+- Each test carries the tags `ConfigMgrSite` and its check Id (for example `SCT.SITE.001`).
+- A result shows the check's summary, when the assessment ran, the toolkit version, whether the check has been compared with the console, and its source link. The row's raw data is not shown.
+- The results file names the site and can name servers and accounts. Keep it, and anything made from it, as carefully as the site itself.
+
+These test files are **generated**; do not edit them. After adding or renaming a site check run `.\tools\Build-SctMaesterPack.ps1` and commit the result. Each check keeps its number for good (`tools/site-check-numbers.json`). `tests/SccmSitePack.Tests.ps1` fails until the pack matches the module, and `tests/SitePack.OfflineRun.ps1` runs the tests inside Maester against a made-up file and checks every line of the table above.
+
+**Not built: Maester's own HTML report for this pack.** Maester writes its interactive report only through `Invoke-Maester`, and that command loads a pack's helpers only when the pack is installed (`Install-MtPack`, from a release or from a local folder). Installing writes to a pack store and a lock file on the computer, in the project folder or the user profile; which one, and whether the run script should do it, is the maintainer's open decision. Until then the run script writes `results.json`, `results.csv` and `summary.md`.
+
 ## Run it
 
 From the repository folder, one command:
@@ -72,7 +101,17 @@ From the repository folder, one command:
 .\Invoke-CmMigrationPack.ps1
 ```
 
-It checks and installs the Graph module if missing, loads Maester, signs you in, runs the tests and writes `results.json`, `results.csv` and `summary.md` to `.\Output\<time stamp>\`. `Get-Help .\Invoke-CmMigrationPack.ps1 -Full` has the options.
+Useful forms:
+
+```powershell
+# Tenant tests and an imported site assessment together
+.\Invoke-CmMigrationPack.ps1 -SiteResultsPath .\Output\20261208-090000\results.json
+
+# Only the imported site assessment: no sign-in, no tenant
+.\Invoke-CmMigrationPack.ps1 -SiteOnly -SiteResultsPath .\Output\20261208-090000\results.json
+```
+
+It checks and installs the Graph module if missing, loads Maester, signs you in (not with `-SiteOnly`), runs the tests and writes `results.json`, `results.csv` and `summary.md` to `.\Output\<time stamp>\`. It never sends telemetry: it uses `Invoke-MtTest`, which has none. `Get-Help .\Invoke-CmMigrationPack.ps1 -Full` has the options.
 
 By hand, in a session where Maester 3.0 is loaded and `Connect-Maester` has been run:
 

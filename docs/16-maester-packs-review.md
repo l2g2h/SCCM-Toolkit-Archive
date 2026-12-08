@@ -1,8 +1,8 @@
 # Other Maester packs that touch Intune or devices
 
-Read on 2026-12-08 from the Maester Packs index (https://packs.maester.cloud, a stored copy from 2026-12-07) and from eight pack pages. The maintainer asked for this review to see what already exists before more is built here. Four pages have not been read yet; their rows carry only what the index says.
+Read on 2026-12-08 from the Maester Packs index (https://packs.maester.cloud, a stored copy from 2026-12-07) and from all twelve pack pages that touch Intune or devices. The maintainer asked for this review to see what already exists before more is built here.
 
-**Bottom line: the index lists 27 packs and none covers Configuration Manager, co-management, a move off Active Directory, or Group Policy analytics.** The packs below check how well Intune policies and devices are configured. This repository's packs ask a different question: is the estate ready to move, and does Intune hold a replacement for what the site does.
+**Bottom line: the index lists 27 packs and none covers Configuration Manager, co-management, a move off Active Directory, or Group Policy analytics.** The packs below check how well Intune policies and devices are configured. This repository's pack asks a different question: is the estate ready to move, and does Intune hold a replacement for what the site does.
 
 ## Packs whose pages were read
 
@@ -15,7 +15,7 @@ Read on 2026-12-08 from the Maester Packs index (https://packs.maester.cloud, a 
 
 ## Benchmark packs by the same author as the CIS Windows 11 pack
 
-Pages read for the first four. Each says the same thing about itself: one test per benchmark setting; it reads Intune policy through Graph, not devices; a test passes when an assigned policy holds the required value; it does not confirm that devices applied it. Permissions: `DeviceManagementConfiguration.Read.All` and `GroupMember.Read.All`. None overlaps with this repository.
+Every page says the same thing about itself: one test per benchmark setting; it reads Intune policy through Graph, not devices; a test passes when an assigned policy holds the required value; it does not confirm that devices applied it. Permissions: `DeviceManagementConfiguration.Read.All` and `GroupMember.Read.All`. None overlaps with this repository.
 
 | Pack | Tests | Benchmark | Page read | Link |
 |---|---|---|---|---|
@@ -23,10 +23,10 @@ Pages read for the first four. Each says the same thing about itself: one test p
 | DoD Windows 11 STIG | 177 | DoD Windows 11 STIG | Yes | https://packs.maester.cloud/p/jl.dodw11int |
 | CIS Defender Antivirus | 52 | CIS Intune for Microsoft Defender Antivirus, level 1 | Yes | https://packs.maester.cloud/p/jl.cisdefint.l1 |
 | CIS Windows 11 Intune BitLocker | 28 | CIS Intune for Windows 11, BitLocker recommendations | Yes | https://packs.maester.cloud/p/jl.cisw11int.bl |
-| CIS Office | 225 | from the index only | No | https://packs.maester.cloud/p/jl.cisoffint.l1 |
-| CIS Edge | 99 | from the index only | No | https://packs.maester.cloud/p/jl.cisedgeint.l1 |
-| CIS macOS | 90 | from the index only | No | https://packs.maester.cloud/p/jl.cismacint.l1 |
-| CIS iOS | 55 | from the index only | No | https://packs.maester.cloud/p/jl.cisiosint.l1 |
+| CIS Office | 225 | CIS Microsoft Intune for Office, v1.1.0, level 1 | Yes | https://packs.maester.cloud/p/jl.cisoffint.l1 |
+| CIS Edge | 99 | CIS Microsoft Intune for Edge, v1.0.0, level 1 | Yes | https://packs.maester.cloud/p/jl.cisedgeint.l1 |
+| CIS macOS | 90 | CIS Apple macOS 26 Tahoe Intune, v1.0.0, level 1 | Yes | https://packs.maester.cloud/p/jl.cismacint.l1 |
+| CIS iOS | 55 | CIS Apple iOS 26 and iPadOS 26 Intune, v1.0.0, level 1 | Yes | https://packs.maester.cloud/p/jl.cisiosint.l1 |
 
 The CIS Defender Antivirus pack is the natural follow-up to our `MP.CMMIG.4012`: ours says whether an antivirus policy is assigned at all, theirs says whether its settings meet the benchmark.
 

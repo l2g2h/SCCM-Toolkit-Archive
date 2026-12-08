@@ -28,6 +28,9 @@ $script:SctDeviceDefault = [ordered]@{
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
     CertificateWarningDays   = 30    # warn when a management certificate expires within this many days
     ClientCacheSizeMB        = 0     # the cache limit clients should have, in MB. 0 = report the size, judge nothing.
+    MaxDaysSinceRestart      = 7     # warn when Windows has not restarted for longer (classic client-health default)
+    ClientLogSizeKB          = 4096  # warn when the client's log files are capped below this (classic client-health default); the repair ClientLogSize sets it
+    MaxUpdateScanDays        = 30    # warn when the last successful Windows Update scan is older (classic client-health default)
     RemovalTimeoutMinutes    = 15    # how long RemoveClient waits for the client service to disappear
     ClientSetupPath          = ''    # where ReinstallClient finds ccmsetup.exe: a folder or the full path, e.g. '\server\SMS_CON\Client'.
                                      # Empty = use %windir%\ccmsetup\ccmsetup.exe if a previous install left it; otherwise refuse.
@@ -64,6 +67,11 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client'; Priority = 'Medium' }
     [pscustomobject]@{ Id = 'SCT.DEV.018'; Command = 'Test-SctDeviceDnsRecord';          Area = 'Client health'; Priority = 'Medium' }
     [pscustomobject]@{ Id = 'SCT.DEV.019'; Command = 'Test-SctDeviceCloudKerberosTicket'; Area = 'Co-management and join'; Priority = 'Low' }
+    # 020 to 023: from the classic client-health list; checks and priorities chosen by the maintainer 2026-12-08.
+    [pscustomobject]@{ Id = 'SCT.DEV.020'; Command = 'Test-SctDeviceLastRestart';        Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.021'; Command = 'Test-SctDeviceDriverProblem';      Area = 'Client health'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.022'; Command = 'Test-SctDeviceClientLogSize';      Area = 'Client health'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.023'; Command = 'Test-SctDeviceUpdateScanAge';      Area = 'Client health'; Priority = 'Medium' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -86,6 +94,9 @@ $script:SctDeviceRepairTable = @(
     [pscustomobject]@{ Name = 'HardwareInventory'; Kind = 'Repair'; CheckId = 'SCT.DEV.006'; Command = 'Repair-SctDeviceHardwareInventory'; Does = 'Asks the client to run a hardware inventory cycle now.' }
     [pscustomobject]@{ Name = 'ProvisioningMode';  Kind = 'Repair'; CheckId = 'SCT.DEV.007'; Command = 'Repair-SctDeviceProvisioningMode';  Does = 'Takes the client out of provisioning mode.' }
     [pscustomobject]@{ Name = 'ClientCacheSize';   Kind = 'Repair'; CheckId = 'SCT.DEV.008'; Command = 'Repair-SctDeviceClientCacheSize';   Does = 'Sets the client cache limit to ClientCacheSizeMB.' }
+    [pscustomobject]@{ Name = 'ClientLogSize';     Kind = 'Repair'; CheckId = 'SCT.DEV.022'; Command = 'Repair-SctDeviceClientLogSize';     Does = 'Sets the size limit of the client''s log files to ClientLogSizeKB.' }
+    [pscustomobject]@{ Name = 'UpdateScanPolicyFile';          Kind = 'Repair'; CheckId = 'SCT.DEV.023'; Command = 'Repair-SctDeviceUpdateScanPolicyFile';          Does = 'On a domain-joined device only: keeps a copy of the local Group Policy file (registry.pol), deletes it and runs gpupdate /force.' }
+    [pscustomobject]@{ Name = 'UpdateScanPolicyFileAnyDevice'; Kind = 'Repair'; CheckId = 'SCT.DEV.023'; Command = 'Repair-SctDeviceUpdateScanPolicyFileAnyDevice'; Does = 'As the classic client-health tool: deletes the local Group Policy file (registry.pol) on any device, keeps no copy, and runs gpupdate /force.' }
     [pscustomobject]@{ Name = 'RefreshComplianceState'; Kind = 'Change'; CheckId = 'SCT.DEV.002'; Command = 'Update-SctDeviceComplianceState'; Does = 'Asks the client to send its full software update compliance state to the site again.' }
     # Kind 'Change': removes something for good. Same rule (must be named), but the step itself decides whether it
     # applies, because "the client is installed" is a fact, not a fault.
@@ -213,6 +224,35 @@ function Invoke-SctDeviceClientMethod {
     Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName $MethodName -Arguments $Arguments -ErrorAction Stop
 }
 
+function Get-SctDeviceLastUpdateScan {
+    <#
+    .SYNOPSIS
+    Returns when the Windows Update agent last finished a scan successfully, or $null when it never has.
+    .DESCRIPTION
+    Reads LastSearchSuccessDate from the Windows Update agent's own object (Microsoft.Update.AutoUpdate,
+    interface IAutomaticUpdatesResults). The agent keeps the time in UTC. Wrapped so tests can replace it.
+    #>
+    [CmdletBinding()]
+    param()
+    $agent = New-Object -ComObject 'Microsoft.Update.AutoUpdate' -ErrorAction Stop
+    $value = $agent.Results.LastSearchSuccessDate
+    if ($null -eq $value) { return $null }
+    $date = [datetime]$value
+    # The agent reports "never" as its zero date (the year 1899).
+    if ($date.Year -lt 2000) { return $null }
+    [datetime]::SpecifyKind($date, [System.DateTimeKind]::Utc)
+}
+
+function Set-SctDeviceClientLogSize {
+    <#
+    .SYNOPSIS
+    Writes the client's log size limit (bytes) to the registry. Used by the repair ClientLogSize only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][int] $Bytes)
+    Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global' -Name 'LogMaxSize' -Value $Bytes -Type DWord -ErrorAction Stop
+}
+
 function Set-SctDeviceCacheSize {
     <#
     .SYNOPSIS
@@ -284,6 +324,16 @@ function Remove-SctDeviceItem {
     param([Parameter(Mandatory = $true)][string] $Path, [switch] $ChildrenOnly)
     if ($ChildrenOnly) { Get-ChildItem -LiteralPath $Path -ErrorAction Stop | Remove-Item -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false }
     else { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false }
+}
+
+function Copy-SctDeviceItem {
+    <#
+    .SYNOPSIS
+    Copies one file. Used by the repair UpdateScanPolicyFile only, to keep the file it is about to delete.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Path, [Parameter(Mandatory = $true)][string] $Destination)
+    Copy-Item -LiteralPath $Path -Destination $Destination -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
 }
 
 function Send-SctDeviceWebRequest {
@@ -847,6 +897,147 @@ function Test-SctDeviceCloudKerberosTicket {
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary ($lead + ' ' + ($words -join '; ') + '.')
 }
 
+function Test-SctDeviceLastRestart {
+    <#
+    .SYNOPSIS
+    SCT.DEV.020. How long ago did Windows last restart?
+    .DESCRIPTION
+    READS: WMI root\cimv2, class Win32_OperatingSystem, property LastBootUpTime.
+    DECIDES: Warning when the last restart is more than MaxDaysSinceRestart days ago. Pass otherwise.
+    Investigate when the time cannot be read.
+    WHY: updates and client changes wait for a restart; a device that never restarts falls behind without
+    showing an error. With Fast Startup, "shut down" does not count as a restart, which is why this is common.
+    .NOTES
+    Report only. No restart prompt is built (the classic tool has an optional one, off by default).
+    The 7-day default is the classic client-health tool's; chosen by the maintainer 2026-12-08, adjustable in
+    the DEFAULTS block. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-operatingsystem
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.020'; $name = 'Windows restarted recently'
+    $src = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-operatingsystem'
+    $max = [int]$Setting['MaxDaysSinceRestart']
+    $os = @(Get-SctDeviceCim -Namespace 'root\cimv2' -ClassName 'Win32_OperatingSystem')
+    if ($os.Count -eq 0 -or $null -eq $os[0].LastBootUpTime) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Summary 'Could not run: Windows did not report when it last started.'
+    }
+    $last = [datetime]$os[0].LastBootUpTime
+    $days = [int][math]::Floor(((Get-Date) - $last).TotalDays)
+    $data = [pscustomobject]@{ LastRestart = $last.ToString('s'); DaysAgo = $days; MaxDays = $max }
+    if ($days -gt $max) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Windows last restarted $days days ago (limit $max)."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "Windows last restarted $days days ago (limit $max)."
+}
+
+function Test-SctDeviceDriverProblem {
+    <#
+    .SYNOPSIS
+    SCT.DEV.021. Does Device Manager show a device with a problem?
+    .DESCRIPTION
+    READS: WMI root\cimv2, class Win32_PnPEntity, rows whose ConfigManagerErrorCode is not 0.
+    Code 22 (the device was disabled by a person) is left out: that is a choice, not a fault.
+    DECIDES: Warning when one or more devices report a problem, with the name and code of up to ten.
+    Pass when none does. Investigate when the list cannot be read.
+    WHY: a missing or failed driver (network, storage, chipset) is a frequent reason a device misbehaves after
+    it has been re-provisioned, and nothing in Configuration Manager or Intune reports it by default.
+    .NOTES
+    Report only. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-pnpentity
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.021'; $name = 'No device has a driver problem'
+    $src = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-pnpentity'
+    $rows = @(Get-SctDeviceCim -Namespace 'root\cimv2' -ClassName 'Win32_PnPEntity' -Filter 'ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22')
+    if ($rows.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Summary 'Device Manager reports no device with a problem.'
+    }
+    $list = @($rows | Select-Object -First 10 | ForEach-Object { [pscustomobject]@{ Name = "$($_.Name)"; ErrorCode = [int]$_.ConfigManagerErrorCode } })
+    $text = @($list | ForEach-Object { '{0} (code {1})' -f $_.Name, $_.ErrorCode }) -join '; '
+    $more = ''
+    if ($rows.Count -gt $list.Count) { $more = " and $($rows.Count - $list.Count) more" }
+    New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data ([pscustomobject]@{ Count = $rows.Count; Devices = $list }) -Summary "$($rows.Count) device(s) report a problem in Device Manager: $text$more."
+}
+
+function Test-SctDeviceClientLogSize {
+    <#
+    .SYNOPSIS
+    SCT.DEV.022. How large may the client's log files grow?
+    .DESCRIPTION
+    READS: registry HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global, values LogMaxSize (bytes) and LogMaxHistory.
+    DECIDES: Skipped when no client. Warning when the limit is below ClientLogSizeKB. Pass otherwise.
+    Investigate when the value is missing.
+    WHY: with the small default, a busy client overwrites its logs within hours, and the evidence for a fault
+    is gone before anyone looks. The classic client-health tool raises the limit on every run for that reason.
+    .NOTES
+    Repair: ClientLogSize (only when named). The 4,096 KB default is the classic client-health tool's; chosen by
+    the maintainer 2026-12-08. The registry value is counted in bytes and compared as KB x 1000, as that tool
+    does; Microsoft does not document the unit. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/about-log-files
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.022'; $name = 'Client log files are large enough'
+    $src = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/about-log-files'
+    if (-not (Test-SctDeviceClientPresent)) { return New-SctDeviceNoClientResult -Id $id -Name $name }
+    $want = [int]$Setting['ClientLogSizeKB']
+    $bytes = Get-SctDeviceRegistryValue -Path 'HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global' -Name 'LogMaxSize'
+    $history = Get-SctDeviceRegistryValue -Path 'HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global' -Name 'LogMaxHistory'
+    if ($null -eq $bytes) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Summary 'Could not run: the client has no log size value in the registry.'
+    }
+    $kb = [int][math]::Round([double]$bytes / 1000)
+    $data = [pscustomobject]@{ LogMaxSizeKB = $kb; LogMaxHistory = $history; WantedKB = $want }
+    if ($kb -lt $want) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Each client log is capped at $kb KB (wanted: $want KB or more), with $history older file(s) kept."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "Each client log is capped at $kb KB (wanted: $want KB or more), with $history older file(s) kept."
+}
+
+function Test-SctDeviceUpdateScanAge {
+    <#
+    .SYNOPSIS
+    SCT.DEV.023. When did Windows last finish an update scan successfully?
+    .DESCRIPTION
+    READS: the Windows Update agent's own record, LastSearchSuccessDate (COM object Microsoft.Update.AutoUpdate).
+    DECIDES: Warning when the last successful scan is more than MaxUpdateScanDays days ago, or when the agent
+    has never scanned successfully. Pass otherwise. Investigate when the agent cannot be asked.
+    WHY: a device that cannot scan gets no updates from anyone: not from the site, not from Intune, not from
+    Windows Update. It is the first thing to know before moving the Windows Update workload.
+    Check SCT.DEV.015 says WHERE the device scans; this one says whether scanning works at all.
+    .NOTES
+    Repairs (only when named, and only when this check is Warning): UpdateScanPolicyFile and
+    UpdateScanPolicyFileAnyDevice. Both delete the computer's local Group Policy file, as the classic
+    client-health tool does; read their help before naming either.
+    The 30-day default is the classic tool's; chosen by the maintainer 2026-12-08. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows/win32/api/wuapi/nf-wuapi-iautomaticupdatesresults-get_lastsearchsuccessdate
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.023'; $name = 'Windows Update scanned recently'
+    $src = 'https://learn.microsoft.com/windows/win32/api/wuapi/nf-wuapi-iautomaticupdatesresults-get_lastsearchsuccessdate'
+    $max = [int]$Setting['MaxUpdateScanDays']
+    try { $last = Get-SctDeviceLastUpdateScan }
+    catch {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Summary "Could not run: the Windows Update agent could not be asked ($($_.Exception.Message))."
+    }
+    if ($null -eq $last) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data ([pscustomobject]@{ LastScan = $null; MaxDays = $max }) -Summary 'The Windows Update agent has no record of a successful scan.'
+    }
+    $days = [int][math]::Floor(((Get-Date).ToUniversalTime() - ([datetime]$last).ToUniversalTime()).TotalDays)
+    $data = [pscustomobject]@{ LastScan = ([datetime]$last).ToString('s'); DaysAgo = $days; MaxDays = $max }
+    if ($days -gt $max) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "The last successful update scan was $days days ago (limit $max)."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "The last successful update scan was $days days ago (limit $max)."
+}
+
 function Test-SctDeviceCertificate {
     <#
     .SYNOPSIS
@@ -1190,6 +1381,107 @@ function Repair-SctDeviceClientCacheSize {
     if ($PSCmdlet.ShouldProcess('Configuration Manager client cache', "Set the limit to $want MB")) {
         Set-SctDeviceCacheSize -SizeMB $want
         "Cache limit set to $want MB; it applies when the client service next starts."
+    }
+}
+
+function Repair-SctDeviceClientLogSize {
+    <#
+    .SYNOPSIS
+    Repair ClientLogSize: sets the size limit of the client's log files to the setting ClientLogSizeKB.
+    .DESCRIPTION
+    CHANGES: registry HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global, value LogMaxSize. Belongs to check
+    SCT.DEV.022. The number of older log files kept (LogMaxHistory) is left as it is.
+    .NOTES
+    The client reads the limit when its service next starts; this repair does not restart the service.
+    The classic client-health tool also calls the client's own method for this; that call is not built.
+    Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $want = [int]$Setting['ClientLogSizeKB']
+    if ($want -le 0) { return 'ClientLogSizeKB is not set; nothing to change.' }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client log files', "Set the size limit to $want KB")) {
+        Set-SctDeviceClientLogSize -Bytes ($want * 1000)
+        "Client log size limit set to $want KB; it applies when the client service next starts."
+    }
+}
+
+function Reset-SctDevicePolicyFile {
+    <#
+    .SYNOPSIS
+    The shared part of the two update-scan repairs: delete the local Group Policy file and run gpupdate.
+    .DESCRIPTION
+    The file is %windir%\System32\GroupPolicy\Machine\registry.pol. Windows writes the computer's Group Policy
+    registry settings into it; when it is damaged, policy stops applying and Windows Update scans can fail.
+    Group Policy writes the file again at the next refresh, from the domain's policies. Settings that were made
+    in LOCAL Group Policy on this one computer are in the same file and do not come back.
+    .PARAMETER KeepCopy
+    Copy the file to registry.pol.SccmToolkit-<date and time> in the same folder before deleting it.
+    #>
+    [CmdletBinding()]
+    param([switch] $KeepCopy)
+    $windows = $env:windir
+    if (-not $windows) { $windows = 'C:\Windows' }
+    $file = $windows + '\System32\GroupPolicy\Machine\registry.pol'
+    if (-not (Test-SctDevicePath -Path $file)) { return 'There is no local Group Policy file (registry.pol); nothing to delete.' }
+    $kept = ''
+    if ($KeepCopy) {
+        $copy = $file + '.SccmToolkit-' + (Get-Date).ToString('yyyyMMdd-HHmmss')
+        Copy-SctDeviceItem -Path $file -Destination $copy
+        $kept = " A copy was kept as $copy."
+    }
+    Remove-SctDeviceItem -Path $file
+    $exit = Start-SctDeviceProcess -FilePath 'gpupdate.exe' -ArgumentList @('/force', '/wait:120')
+    "Deleted registry.pol and ran gpupdate /force (exit code $exit).$kept Run the check again after the next update scan."
+}
+
+function Repair-SctDeviceUpdateScanPolicyFile {
+    <#
+    .SYNOPSIS
+    Repair UpdateScanPolicyFile: on a DOMAIN-JOINED device, keeps a copy of the local Group Policy file, deletes
+    it and runs gpupdate /force.
+    .DESCRIPTION
+    CHANGES: deletes %windir%\System32\GroupPolicy\Machine\registry.pol after copying it next to itself.
+    Belongs to check SCT.DEV.023 and runs only when that check is Warning (or with -Force).
+    REFUSES on a device that is not joined to an Active Directory domain: there, nothing rebuilds the file, so
+    every locally set policy in it would be lost for no gain.
+    WHY THIS WORKS when it works: a damaged registry.pol is a known cause of failed update scans; the classic
+    client-health tool makes the same repair. It is NOT a general cure for a device that does not scan.
+    .NOTES
+    The maintainer chose to have both this guarded form and the classic form (2026-12-08).
+    Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/troubleshoot/windows-client/group-policy/applying-group-policy-troubleshooting-guidance
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $computer = @(Get-SctDeviceCim -Namespace 'root\cimv2' -ClassName 'Win32_ComputerSystem')
+    if ($computer.Count -eq 0 -or $computer[0].PartOfDomain -ne $true) {
+        return 'Refused: this device is not joined to an Active Directory domain, so nothing would rebuild the local Group Policy file.'
+    }
+    if ($PSCmdlet.ShouldProcess('local Group Policy file (registry.pol)', 'Keep a copy, delete the file and run gpupdate /force')) {
+        Reset-SctDevicePolicyFile -KeepCopy
+    }
+}
+
+function Repair-SctDeviceUpdateScanPolicyFileAnyDevice {
+    <#
+    .SYNOPSIS
+    Repair UpdateScanPolicyFileAnyDevice: deletes the local Group Policy file on ANY device, keeps no copy, and
+    runs gpupdate /force. This is what the classic client-health tool does.
+    .DESCRIPTION
+    CHANGES: deletes %windir%\System32\GroupPolicy\Machine\registry.pol. Nothing is kept.
+    Belongs to check SCT.DEV.023 and runs only when that check is Warning (or with -Force).
+    ON A DEVICE WITH NO DOMAIN (Microsoft Entra joined or workgroup) nothing rebuilds the file: policies that were
+    set in local Group Policy on that computer are gone. Settings delivered by Intune are not in this file and
+    are not affected. Prefer UpdateScanPolicyFile unless you know why you need this one.
+    .NOTES
+    The maintainer chose to have both forms (2026-12-08). Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    if ($PSCmdlet.ShouldProcess('local Group Policy file (registry.pol)', 'Delete the file, keeping no copy, and run gpupdate /force')) {
+        Reset-SctDevicePolicyFile
     }
 }
 

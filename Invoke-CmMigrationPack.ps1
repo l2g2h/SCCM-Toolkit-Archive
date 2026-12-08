@@ -47,8 +47,28 @@ Do not install missing modules; stop and say what is missing instead.
 .PARAMETER Quiet
 Show only the numbered steps and the final summary, not the detailed progress of Maester and the sign-in.
 
+.PARAMETER SiteResultsPath
+The results.json of a site assessment (written by Invoke-SccmAssessment.ps1). With it, the pack's 56 imported
+site tests (MP.CMMIG.9xxx) show that assessment's results. Without it they look for results.json in the current
+folder and otherwise end as Investigate ("could not run").
+
+.PARAMETER SiteOnly
+Run only the imported site tests. No sign-in and no tenant are needed: the tests read the results file.
+
 .EXAMPLE
 .\Invoke-CmMigrationPack.ps1
+
+.EXAMPLE
+.\Invoke-CmMigrationPack.ps1 -SiteOnly -SiteResultsPath .\Output\20261208-090000\results.json
+
+Shows a site assessment as Maester results (results.json, results.csv, summary.md). No sign-in.
+Maester's own HTML report is not written by this script yet: Maester only makes it for an installed pack,
+and how to install it for that purpose is the maintainer's open decision (see the pack's README).
+
+.EXAMPLE
+.\Invoke-CmMigrationPack.ps1 -SiteResultsPath .\Output\20261208-090000\results.json
+
+Runs the Intune and Microsoft Entra tests and the imported site tests together.
 
 .EXAMPLE
 .\Invoke-CmMigrationPack.ps1 -MaesterPath ..\maester -Quiet
@@ -65,7 +85,9 @@ param(
     [switch] $UseDeviceCode,
     [switch] $SkipConnect,
     [switch] $SkipInstall,
-    [switch] $Quiet
+    [switch] $Quiet,
+    [string] $SiteResultsPath,
+    [switch] $SiteOnly
 )
 
 Set-StrictMode -Version 2.0
@@ -122,7 +144,10 @@ if ($maester.Version -lt [version]'3.0') { throw "This pack needs Maester 3.0 or
 Write-Step "         Maester $($maester.Version) from $($maester.ModuleBase)"
 
 # ---- Step 3: sign in -------------------------------------------------------------------------------------
-if ($SkipConnect) {
+if ($SiteOnly) {
+    Write-Step "Step 3 of 5: no sign-in (-SiteOnly): only the imported site assessment tests run, and they read a file ($(Get-Elapsed))"
+}
+elseif ($SkipConnect) {
     Write-Step "Step 3 of 5: sign-in skipped (-SkipConnect); using the open Graph session ($(Get-Elapsed))"
 }
 else {
@@ -134,7 +159,8 @@ else {
 }
 # Say up front if the session lacks a permission the pack reads with. The tests still run; the ones that
 # cannot read are reported by Maester as skipped or failed with the reason.
-$context = Get-MgContext
+$context = $null
+if (-not $SiteOnly) { $context = Get-MgContext }
 $scopes = @()
 if ($context -and $context.Scopes) { $scopes = @($context.Scopes) }
 # Each entry: the permission, what else would do instead, and which tests read with it.
@@ -149,6 +175,7 @@ $wanted = @(
     @{ Scope = 'User.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronised users count (3004)' }
     @{ Scope = 'Policy.Read.All'; Or = @(); Tests = 'the automatic enrollment test (1002), which then ends as Investigate with the manual steps' }
 )
+if ($SiteOnly) { $wanted = @() }
 foreach ($item in $wanted) {
     $held = @(@($item.Scope) + @($item.Or) | Where-Object { $scopes -contains $_ })
     if ($held.Count -eq 0) {
@@ -158,7 +185,27 @@ foreach ($item in $wanted) {
 
 # ---- Step 4: run the pack --------------------------------------------------------------------------------
 Write-Step "Step 4 of 5: running the pack's tests ($(Get-Elapsed))"
-$rows = @(Invoke-MtTest -Path $packPath -Verbose:$detail)
+# The imported site assessment tests (9xxx) read a results.json from Invoke-SccmAssessment.ps1. -SiteResultsPath
+# tells them where it is, through the pack's setting ConfigMgrSite.ResultsPath. Maester takes settings from
+# -Config; once -Config is given it no longer looks for a maester-config.json by itself, so a local one is
+# passed along first when it exists.
+$config = $null
+if ($SiteResultsPath) {
+    $siteFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SiteResultsPath)
+    if (-not (Test-Path -LiteralPath $siteFile -PathType Leaf)) { throw "Site results file not found: $siteFile" }
+    $config = @()
+    $localConfig = Join-Path (Get-Location).Path 'maester-config.json'
+    if (Test-Path -LiteralPath $localConfig) { $config += $localConfig }
+    $config += [pscustomobject]@{ GlobalSettings = [pscustomobject]@{ 'ConfigMgrSite.ResultsPath' = $siteFile } }
+}
+elseif (-not (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'results.json'))) {
+    Write-Step '         No -SiteResultsPath and no results.json in this folder: the 56 imported site tests (9xxx) will end as Investigate ("could not run"). Give -SiteResultsPath to include a site assessment.'
+}
+$siteIds = @(Get-ChildItem -LiteralPath (Join-Path $packPath 'tests') -Filter 'Test.MP.CMMIG.9*.ps1' | ForEach-Object { $_.BaseName -replace '^Test\.', '' })
+$run = @{ Path = $packPath }
+if ($null -ne $config) { $run['Config'] = $config }
+if ($SiteOnly) { $run['Id'] = $siteIds }
+$rows = @(Invoke-MtTest @run -Verbose:$detail)
 foreach ($row in $rows) { Write-Host ('         {0,-12} {1,-15} {2}' -f $row.Result, $row.Id, $row.Title) }
 
 # ---- Step 5: write the results ---------------------------------------------------------------------------

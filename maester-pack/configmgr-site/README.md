@@ -1,6 +1,6 @@
 # Configuration Manager site assessment (imported): a Maester pack
 
-Status: version 0.1.0, **draft**. 56 tests, one for each site check of the SccmToolkit module. Validated with Maester's own checker and run offline against a made-up results file. **Not yet run with the results of a real site.**
+Status: version 0.1.1, **draft**. 56 tests, one for each site check of the SccmToolkit module. Validated with Maester's own checker and run offline against a made-up results file. **Not yet run with the results of a real site.**
 
 ## What it is
 
@@ -35,14 +35,14 @@ Decided by the maintainer on 2026-12-08 ("use Maester's system fully"); **a revi
 | check not in the file | Skipped | An older toolkit version made the file |
 | no results file | Investigate | The test could not run |
 
-- **Severity** is the check's Priority (High, Medium, Low). Change one in Maester's config (`TestSettings`) if you rate it differently.
+- **Severity** is the check's Priority (High, Medium, Low), or Info for an information row. It is set when the test runs, not in the test's attribute: Maester lets the attribute win, which would hide Info. The cost is that Maester's test list shows no severity for these tests before a run. Change one in Maester's config (`TestSettings`) if you rate it differently.
 - **UserImpact and ImplementationCost** (Maester's "what do I fix first" ratings) are not written yet. Proposals are with the maintainer; once accepted they go into the table at the top of `tools/Build-SctMaesterPack.ps1`.
 - Each test carries the tags `ConfigMgrSite` and its check Id (for example `SCT.SITE.001`), so `-Tag` can select them.
 - A result shows the check's summary, when the assessment ran, the toolkit version, whether the check has been compared with the console, and its source link. The row's raw data is not shown.
 
 ## Maintaining it
 
-The test files are **generated**. Do not edit them. After adding or renaming a site check, run `.\tools\Build-SctMaesterPack.ps1` and commit the result; the unit test `tests/SccmSitePack.Tests.ps1` fails until the pack matches the module. The two helpers in `helpers/` are written by hand.
+The test files are **generated**. Do not edit them. After adding or renaming a site check, run `.\tools\Build-SctMaesterPack.ps1` and commit the result; the unit test `tests/SccmSitePack.Tests.ps1` fails until the pack matches the module. The two helpers in `helpers/` are written by hand. After changing them, run `pwsh -File .\tests\SitePack.OfflineRun.ps1 -MaesterModule <path to Maester.psd1>`: it runs the pack against a made-up results file and checks every line of the table above. The test workflow runs it on every push.
 
 ## Provisional, for the maintainer to confirm
 

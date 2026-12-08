@@ -10,7 +10,6 @@
         Feature = 'Content to replace',
         Area = 'Site assessment',
         ResourceType = 'Site',
-        Severity = 'High',
         Service = 'None',
         Tag = ('ConfigMgrSite', 'SCT.REPL.003')
     )]
@@ -18,5 +17,7 @@
     [OutputType([bool])]
     param()
 
-    return Invoke-CmSiteImportedCheck -Id 'SCT.REPL.003'
+    # Severity is given at run time (the check's priority, or Info for an information row): Maester lets the
+    # attribute's severity win over the row's, so a fixed one here would hide Info.
+    return Invoke-CmSiteImportedCheck -Id 'SCT.REPL.003' -Priority 'High'
 }

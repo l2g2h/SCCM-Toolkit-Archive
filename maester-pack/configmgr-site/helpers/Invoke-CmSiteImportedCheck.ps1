@@ -15,7 +15,7 @@
       Skipped      -> Skipped (nothing to judge)
       not in file  -> Skipped, saying the check is not in the imported run
       no file      -> Investigate: the test could not run
-    Severity comes from the test's attribute (the check's Priority) except for Info rows.
+    Severity is set here for every row: the check's Priority, or Info for an Info row.
     The result text carries the check's summary, when the assessment ran, the toolkit version, whether the
     check has been compared with the console, and its source link. The row's Data is NOT shown: it can hold
     server and account names in bulk.
@@ -23,17 +23,23 @@
     .PARAMETER Id
     The site check's Id, for example SCT.SITE.001.
 
+    .PARAMETER Priority
+    The check's priority from the module's check list, written into each generated test. It becomes the row's
+    severity, except for an Info row. The test's attribute carries no severity, because Maester would let it win
+    over the one given here.
+
     .OUTPUTS
     $true, $false, or nothing after a skip.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param(
-        [Parameter(Mandatory)] [string] $Id
+        [Parameter(Mandatory)] [string] $Id,
+        [ValidateSet('High', 'Medium', 'Low')] [string] $Priority = 'Medium'
     )
     $run = Get-CmSiteResult
     if ($run.Error) {
-        Add-MtTestResultDetail -Investigate -Result "This test could not run, so it says nothing about the site yet. $($run.Error)"
+        Add-MtTestResultDetail -Investigate -Severity $Priority -Result "This test could not run, so it says nothing about the site yet. $($run.Error)"
         return $false
     }
     if (-not $run.Rows.ContainsKey($Id)) {
@@ -58,7 +64,7 @@
         return $null
     }
     if ($status -eq 'Investigate') {
-        Add-MtTestResultDetail -Investigate -Result ("Investigate: $summary" + $foot)
+        Add-MtTestResultDetail -Investigate -Severity $Priority -Result ("Investigate: $summary" + $foot)
         return $false
     }
     if ($status -eq 'Info') {
@@ -66,11 +72,11 @@
         return $true
     }
     if ($status -eq 'Pass') {
-        Add-MtTestResultDetail -Result ("Pass: $summary" + $foot)
+        Add-MtTestResultDetail -Severity $Priority -Result ("Pass: $summary" + $foot)
         return $true
     }
     if ($status -eq 'Fail' -or $status -eq 'Warning') {
-        Add-MtTestResultDetail -Result ("${status}: $summary" + $foot)
+        Add-MtTestResultDetail -Severity $Priority -Result ("${status}: $summary" + $foot)
         return $false
     }
     Add-MtTestResultDetail -Investigate -Result ("The imported row has a status this pack does not know: '$status'. $summary" + $foot)

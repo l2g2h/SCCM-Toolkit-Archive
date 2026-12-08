@@ -2,6 +2,15 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Site pack for Maester 0.1.1 (unreleased draft)
+
+- **Fixed**: an Info row showed the check's priority as its severity instead of Info. Maester prefers the severity
+  in a test's attribute to the one a test reports, so the generated tests no longer carry one; the helper sets it
+  when the test runs.
+- `tests/SitePack.OfflineRun.ps1`: runs the pack inside Maester against a made-up results file and checks the
+  mapping of every status. It found the fault above. The workflow runs it on every push.
+- `docs/16-maester-packs-review.md`: four more pack pages read.
+
 ## Site pack for Maester 0.1.0 (unreleased draft)
 
 - New pack `maester-pack/configmgr-site`: shows a site assessment's `results.json` as 56 Maester tests, one per

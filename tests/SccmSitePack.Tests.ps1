@@ -19,12 +19,14 @@ Describe 'Configuration Manager site pack (generated)' {
             Test-Path -LiteralPath $file | Should -Be $true
         }
     }
-    It 'gives each test the severity of its check and the check Id as a tag' {
+    It 'passes each check''s priority to the helper, sets no fixed severity, and tags the check Id' {
         foreach ($check in $script:Checks) {
             $parts = $check.Id -split '\.'
             $text = Get-Content -LiteralPath (Join-Path $script:PackTests ("Test.MP.CMSITE.{0}{1}.ps1" -f $parts[1], $parts[2])) -Raw
-            $text | Should -Match ("Severity = '{0}'" -f $check.Priority)
-            $text | Should -Match ([regex]::Escape("Invoke-CmSiteImportedCheck -Id '$($check.Id)'"))
+            # Severity is set at run time: Maester lets a severity in the attribute win over the row's, which
+            # made Info rows show the check's priority (found by tests/SitePack.OfflineRun.ps1).
+            $text | Should -Not -Match "Severity = '"
+            $text | Should -Match ([regex]::Escape("Invoke-CmSiteImportedCheck -Id '$($check.Id)' -Priority '$($check.Priority)'"))
             $text | Should -Match ([regex]::Escape("'$($check.Id)'"))
         }
     }

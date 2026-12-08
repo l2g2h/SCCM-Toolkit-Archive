@@ -87,3 +87,7 @@ jobs:
           "Tests: $(@($site.TestIds).Count)"
           if (-not $site.IsValid) { throw 'The site pack is not valid.' }
           if (@($site.TestIds).Count -lt 56) { throw 'The site pack lists fewer tests than expected.' }
+      # Runs the site pack inside Maester against a made-up results file and checks the mapping of every status.
+      - name: Run the site pack offline
+        shell: pwsh
+        run: ./tests/SitePack.OfflineRun.ps1 -MaesterModule "$env:RUNNER_TEMP/maester/powershell/Maester.psd1"

@@ -1,0 +1,1 @@
+{"@odata.context": "stub", "value": [{"id": "0", "settingInstance": {"settingDefinitionId": "device_vendor_msft_passportforwork_{tenantid}_policies_usecloudtrustforonpremauth", "choiceSettingValue": {"value": "device_vendor_msft_passportforwork_{tenantid}_policies_usecloudtrustforonpremauth_true"}}}]}

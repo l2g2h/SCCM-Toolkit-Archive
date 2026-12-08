@@ -1,6 +1,6 @@
 # Other Maester packs that touch Intune or devices
 
-Read on 2026-12-08 from the Maester Packs index (https://packs.maester.cloud, a stored copy from 2026-12-07) and from four pack pages. The maintainer asked for this review to see what already exists before more is built here. The other eight pages have not been read yet; their rows carry only what the index says.
+Read on 2026-12-08 from the Maester Packs index (https://packs.maester.cloud, a stored copy from 2026-12-07) and from eight pack pages. The maintainer asked for this review to see what already exists before more is built here. Four pages have not been read yet; their rows carry only what the index says.
 
 **Bottom line: the index lists 27 packs and none covers Configuration Manager, co-management, a move off Active Directory, or Group Policy analytics.** The packs below check how well Intune policies and devices are configured. This repository's packs ask a different question: is the estate ready to move, and does Intune hold a replacement for what the site does.
 
@@ -13,20 +13,22 @@ Read on 2026-12-08 from the Maester Packs index (https://packs.maester.cloud, a 
 | [Microsoft Zero Trust Assessment](https://packs.maester.cloud/p/zta) (364 tests, 44 for Intune) | Microsoft's own Zero Trust Assessment, run through Maester | Needs the ZeroTrustAssessment module and 33 read-only Graph permissions; the index flags it High risk because it carries compiled code | Its page lists no test titles, and mentions none of Configuration Manager, co-management, hybrid join, Autopilot, update rings or Group Policy. Maester's own rubric says to compare severities with it where both rate the same setting; not yet done for our tests |
 | [CIS Windows 11 Intune L1](https://packs.maester.cloud/p/jl.cisw11int.l1) (307 tests) | One test per setting of the CIS Intune benchmark for Windows 11 | Reads assigned Intune policy, not device state | None. It answers "are the policies in Intune hardened", which matters after our `4003` has shown that policies exist |
 
-## Packs known from the index only (pages not yet read)
+## Benchmark packs by the same author as the CIS Windows 11 pack
 
-All by the same author as the CIS Windows 11 pack unless noted, and by their names of the same kind: one test per benchmark setting, read from Intune policy.
+Pages read for the first four. Each says the same thing about itself: one test per benchmark setting; it reads Intune policy through Graph, not devices; a test passes when an assigned policy holds the required value; it does not confirm that devices applied it. Permissions: `DeviceManagementConfiguration.Read.All` and `GroupMember.Read.All`. None overlaps with this repository.
 
-| Pack | Tests | Link |
-|---|---|---|
-| ASD Blueprint Windows Hardening | 336 | https://packs.maester.cloud/p/jl.asdw11int |
-| CIS Windows 11 Intune BitLocker | 28 | https://packs.maester.cloud/p/jl.cisw11int.bl |
-| CIS Office | 225 | https://packs.maester.cloud/p/jl.cisoffint.l1 |
-| DoD Windows 11 STIG | 177 | https://packs.maester.cloud/p/jl.dodw11int |
-| CIS Edge | 99 | https://packs.maester.cloud/p/jl.cisedgeint.l1 |
-| CIS macOS | 90 | https://packs.maester.cloud/p/jl.cismacint.l1 |
-| CIS iOS | 55 | https://packs.maester.cloud/p/jl.cisiosint.l1 |
-| CIS Defender Antivirus | 52 | https://packs.maester.cloud/p/jl.cisdefint.l1 |
+| Pack | Tests | Benchmark | Page read | Link |
+|---|---|---|---|---|
+| ASD Blueprint Windows Hardening | 336 | ASD Blueprint for Secure Cloud, Windows hardening | Yes | https://packs.maester.cloud/p/jl.asdw11int |
+| DoD Windows 11 STIG | 177 | DoD Windows 11 STIG | Yes | https://packs.maester.cloud/p/jl.dodw11int |
+| CIS Defender Antivirus | 52 | CIS Intune for Microsoft Defender Antivirus, level 1 | Yes | https://packs.maester.cloud/p/jl.cisdefint.l1 |
+| CIS Windows 11 Intune BitLocker | 28 | CIS Intune for Windows 11, BitLocker recommendations | Yes | https://packs.maester.cloud/p/jl.cisw11int.bl |
+| CIS Office | 225 | from the index only | No | https://packs.maester.cloud/p/jl.cisoffint.l1 |
+| CIS Edge | 99 | from the index only | No | https://packs.maester.cloud/p/jl.cisedgeint.l1 |
+| CIS macOS | 90 | from the index only | No | https://packs.maester.cloud/p/jl.cismacint.l1 |
+| CIS iOS | 55 | from the index only | No | https://packs.maester.cloud/p/jl.cisiosint.l1 |
+
+The CIS Defender Antivirus pack is the natural follow-up to our `MP.CMMIG.4012`: ours says whether an antivirus policy is assigned at all, theirs says whether its settings meet the benchmark.
 
 ## What this means for this repository
 

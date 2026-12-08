@@ -1,0 +1,1 @@
+{"@odata.context": "stub", "value": [{"id": "p1", "displayName": "x", "assignments": [{"target": {"@odata.type": "#microsoft.graph.groupAssignmentTarget"}}]}, {"id": "p2", "displayName": "y", "assignments": []}]}

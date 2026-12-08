@@ -10,7 +10,6 @@
         Feature = 'Accounts',
         Area = 'Site assessment',
         ResourceType = 'Site',
-        Severity = 'High',
         Service = 'None',
         Tag = ('ConfigMgrSite', 'SCT.ACCT.001')
     )]
@@ -18,5 +17,7 @@
     [OutputType([bool])]
     param()
 
-    return Invoke-CmSiteImportedCheck -Id 'SCT.ACCT.001'
+    # Severity is given at run time (the check's priority, or Info for an information row): Maester lets the
+    # attribute's severity win over the row's, so a fixed one here would hide Info.
+    return Invoke-CmSiteImportedCheck -Id 'SCT.ACCT.001' -Priority 'High'
 }

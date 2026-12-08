@@ -1,0 +1,1 @@
+{"@odata.context": "stub", "value": [{"id": "h1", "displayName": "x", "publisher": "Contoso", "isGlobalScript": false, "assignments": [{"target": {"@odata.type": "#microsoft.graph.groupAssignmentTarget"}}]}, {"id": "h2", "displayName": "ms", "publisher": "Microsoft", "isGlobalScript": true, "assignments": []}]}

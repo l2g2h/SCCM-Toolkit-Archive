@@ -1,0 +1,1 @@
+{"@odata.context": "stub", "value": [{"@odata.type": "#microsoft.graph.win32LobApp", "id": "a1", "displayName": "Contoso App", "isAssigned": true}, {"@odata.type": "#microsoft.graph.win32LobApp", "id": "a2", "displayName": "Old App", "isAssigned": false}]}

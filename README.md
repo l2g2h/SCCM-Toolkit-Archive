@@ -8,7 +8,25 @@ Status: first trial. Fifty-five checks. Unit tested with made-up data and run on
 
 **Documentation:** start at [docs/README.md](docs/README.md). It covers what this is and why, how to run it and read the output, every check, how to maintain and extend it, the design decisions, the licence rules, and what is and is not verified. Every command also has built-in help: `Get-Help Invoke-SctAssessment -Full`.
 
-## What it does
+## On the device: checks, repairs and client removal
+
+A second module, `src/SccmToolkit.Device`, runs on a Windows PC: 17 read-only checks (client health,
+co-management, join state, certificates, readiness to remove the client), five repairs, and removal of the
+Configuration Manager client with Microsoft's supported uninstall. **A repair or a removal runs only when it is
+named**; checks never change anything. One command writes ready-to-deploy files for Intune Remediations, an
+Intune Win32 app, Configuration Manager Run Scripts or a package, or Group Policy, and another gathers the
+results of many devices into one report. Not yet run on a real device.
+
+- New here: [docs/11-walkthrough.md](docs/11-walkthrough.md) (start to finish, with click paths).
+- Reference: [docs/10-device-checks.md](docs/10-device-checks.md).
+- Testing in a lab: [docs/12-lab-test-plan.md](docs/12-lab-test-plan.md).
+
+```powershell
+Import-Module .\src\SccmToolkit.Device\SccmToolkit.Device.psd1 -Force
+Invoke-SctDeviceCheck | Format-Table Id, Priority, Status, Summary -Wrap
+```
+
+## What it does (site module)
 
 Each check is a PowerShell function that reads the SMS Provider over CIM and returns one result row. Nothing is changed on the site.
 

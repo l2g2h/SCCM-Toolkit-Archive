@@ -13,7 +13,8 @@ A run without `-Repair` changes nothing on the device except its own results fol
 
 A repair runs only when both are true:
 
-1. its name was given to `-Repair` on the command line (or was named when a file was exported), and
+1. it was named: with `-Repair` on the command line, in the `Repair` line of the DEFAULTS block at the top of
+   the script, or when a file was exported, and
 2. the check it belongs to reported Fail or Warning on that device.
 
 The second condition only ever stops a repair; it never starts one. A repair that was not named does not run,
@@ -127,6 +128,7 @@ edit that block, or leave it alone and pass `-SettingsPath file.json` holding on
 
 | Name | Default | Meaning |
 |---|---|---|
+| Repair | none | Repairs and changes allowed on every run. Read from the block at the top of the script only; a settings file cannot set it |
 | MinimumClientVersion | empty | Empty: report the version, judge nothing |
 | MaxHardwareInventoryDays | 10 | The classic client-health tool's default |
 | MinFreeDiskGB | 10 | The classic client-health tool's default |
@@ -193,8 +195,8 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 - Client removal in three forms: report, supported uninstall with verification, leftover clean-up as separately
   named steps.
 - `-Force`: a named repair runs even where its check is content; `-Force` alone runs nothing.
-- Repairs are never switched on by a settings file (asked twice, 2026-12-07): named on the command line or at
-  export only. The reference client-health tools do it the other way, with an on/off line per repair in their
+- Repairs are never switched on by a settings file (asked twice, 2026-12-07). They are named on the command line,
+  at export, or in the `Repair` line at the top of the script (added at the maintainer's request the same evening). The reference client-health tools do it the other way, with an on/off line per repair in their
   settings file; the stricter way was chosen on purpose.
 - Local JSON and log always; file share and web post as options.
 - Receiving end, four possibilities recorded; only the first is to be built now, the others may come later or

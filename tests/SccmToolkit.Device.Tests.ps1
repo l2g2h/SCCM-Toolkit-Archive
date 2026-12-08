@@ -234,6 +234,22 @@ Describe 'SccmToolkit.Device' {
         @($global:SctDevTestCalls).Count | Should -Be 3
         @($global:SctDevTestCalls | Where-Object { $_ -notlike 'Delete HKLM:*' }).Count | Should -Be 0
     }
+    It 'runs a repair listed in the block at the top of the script, and never one listed in a settings file' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Disabled' } }
+        $module = Get-Module SccmToolkit.Device
+        try {
+            & $module { $script:SctDeviceDefault['Repair'] = @('ClientService') }
+            $null = @(Invoke-SctDeviceCheck -NoSave -Confirm:$false)
+            @($global:SctDevTestCalls) -join '|' | Should -Be 'Set CcmExec Automatic'
+        }
+        finally { & $module { $script:SctDeviceDefault['Repair'] = @() } }
+        $global:SctDevTestCalls = @()
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
+        Set-Content -LiteralPath $file -Value (@{ Repair = @('ClientService') } | ConvertTo-Json)
+        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Confirm:$false 3>$null)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Remove-Item -LiteralPath $file -Force
+    }
     It 'refuses an unknown repair name' {
         { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw
     }

@@ -16,10 +16,13 @@ Set-StrictMode -Version 2.0
 
 # =====================================================================================================
 # 1. DEFAULTS. Change a value here, or leave this block alone and pass -SettingsPath <file.json> holding
-#    only the names you want to change. A settings file can NOT switch a repair on: repairs are named on
-#    the command line (or at export time) and nowhere else.
+#    only the names you want to change.
+#    REPAIRS are switched on in three places only: the Repair line in this block, -Repair on the command
+#    line, or the names given at export. A settings file can NOT switch a repair on.
 # =====================================================================================================
 $script:SctDeviceDefault = [ordered]@{
+    Repair                   = @()   # repairs and changes to allow on every run, e.g. @('ClientService'). Empty = none.
+                                     # Names: see Get-SctDeviceRepair. Read from THIS block only, never from a settings file.
     MinimumClientVersion     = ''    # e.g. '5.00.9128.1007'. Empty = report the version, judge nothing.
     MaxHardwareInventoryDays = 10    # warn when the last hardware inventory is older (classic client-health default)
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
@@ -278,13 +281,14 @@ function Get-SctDeviceSetting {
     foreach ($layer in $layers) {
         foreach ($p in @($layer.PSObject.Properties)) {
             if ($p.Name -match '^(Repair|Repairs|Fix)$') {
-                Write-Warning "Setting '$($p.Name)' ignored: a settings file cannot switch repairs on. Name them with -Repair."
+                Write-Warning "Setting '$($p.Name)' ignored: a settings file cannot switch repairs on. Name them with -Repair or in the Repair line at the top of the script."
             }
             elseif ($setting.ContainsKey($p.Name)) { $setting[$p.Name] = $p.Value }
             else { Write-Warning "Setting '$($p.Name)' is not known and was ignored." }
         }
     }
     $setting['SkipCheck'] = @($setting['SkipCheck'])
+    $setting['Repair'] = @($script:SctDeviceDefault['Repair'])
     if (-not $setting['LocalPath']) {
         $root = $env:ProgramData
         if (-not $root) { $root = [IO.Path]::GetTempPath() }
@@ -1189,7 +1193,9 @@ function Invoke-SctDeviceCheck {
     .SYNOPSIS
     Runs the device checks on this computer, saves the results, and runs ONLY the repairs named with -Repair.
     .DESCRIPTION
-    Without -Repair this command changes nothing on the device except its own results folder.
+    With no repair named, this command changes nothing on the device except its own results folder. A repair is
+    named with -Repair, or in the Repair line of the DEFAULTS block at the top of the script; the two lists are added
+    together. A settings file cannot name one.
 
     A repair runs when both are true: its name is in -Repair, and its check reported Fail or Warning. After a
     repair the check is run again and the new row replaces the old one. -WhatIf shows what each named repair
@@ -1224,6 +1230,11 @@ function Invoke-SctDeviceCheck {
     $known = @($script:SctDeviceRepairTable | ForEach-Object { $_.Name })
     foreach ($r in $Repair) { if ($known -notcontains $r) { throw "Unknown repair '$r'. Known repairs: $($known -join ', ')." } }
     $setting = Get-SctDeviceSetting -SettingsPath $SettingsPath
+    # Repairs listed in the DEFAULTS block at the top of the script count as named, the same as -Repair.
+    foreach ($r in @($setting['Repair'])) {
+        if ($known -notcontains $r) { throw "Unknown repair '$r' in the Repair line at the top of the script. Known repairs: $($known -join ', ')." }
+        if ($Repair -notcontains $r) { $Repair += $r }
+    }
     $folder = $setting['LocalPath']
     $rows = New-Object System.Collections.Generic.List[object]
     foreach ($check in $script:SctDeviceCheckTable) {

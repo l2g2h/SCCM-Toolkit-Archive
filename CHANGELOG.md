@@ -2,6 +2,12 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Device module 0.2.0 (unreleased, not yet run on a real device)
+
+- `ReinstallClient` (only when named): runs `ccmsetup.exe` when the client is missing, its service is not running,
+  or it is below `MinimumClientVersion`. New settings `ClientSetupPath`, `ClientManagementPoint`,
+  `ClientInstallProperty`, `InstallTimeoutMinutes`. Cannot be named together with `RemoveClient`.
+
 ## Device module 0.1.0 (unreleased, not yet run on a real device)
 
 - New module `src/SccmToolkit.Device`: 16 checks that run on a Windows device (`SCT.DEV.001` to `016`): client

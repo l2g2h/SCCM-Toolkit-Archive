@@ -28,13 +28,18 @@ $script:SctDeviceDefault = [ordered]@{
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
     CertificateWarningDays   = 30    # warn when a management certificate expires within this many days
     RemovalTimeoutMinutes    = 15    # how long RemoveClient waits for the client service to disappear
+    ClientSetupPath          = ''    # where ReinstallClient finds ccmsetup.exe: a folder or the full path, e.g. '\server\SMS_CON\Client'.
+                                     # Empty = use %windir%\ccmsetup\ccmsetup.exe if a previous install left it; otherwise refuse.
+    ClientManagementPoint    = ''    # added as /mp:<name> so ccmsetup downloads the client files from that management point
+    ClientInstallProperty    = @()   # install properties, e.g. @('SMSSITECODE=CON', 'FSP=fsp01.contoso.com')
+    InstallTimeoutMinutes    = 30    # how long ReinstallClient waits for the client service to run
     SkipCheck                = @()   # check Ids to leave out, e.g. @('SCT.DEV.010')
     LocalPath                = ''    # folder for results.json and device.log. Empty = %ProgramData%\SccmToolkit\Device
     ResultShare              = ''    # \\server\share to copy the results file to. Empty = off.
     ResultUri                = ''    # https address to post the results to as JSON. Empty = off.
 }
 $script:SctDeviceBakedSetting = $null   # filled in by Export-SctDeviceScript when settings are baked into a file
-$script:SctDeviceVersion = '0.1.0'
+$script:SctDeviceVersion = '0.2.0'
 
 # =====================================================================================================
 # 2. Tables
@@ -80,6 +85,7 @@ $script:SctDeviceRepairTable = @(
     [pscustomobject]@{ Name = 'ProvisioningMode';  Kind = 'Repair'; CheckId = 'SCT.DEV.007'; Command = 'Repair-SctDeviceProvisioningMode';  Does = 'Takes the client out of provisioning mode.' }
     # Kind 'Change': removes something for good. Same rule (must be named), but the step itself decides whether it
     # applies, because "the client is installed" is a fact, not a fault.
+    [pscustomobject]@{ Name = 'ReinstallClient';          Kind = 'Change'; CheckId = 'SCT.DEV.001'; Command = 'Install-SctDeviceClient';           Does = 'Runs ccmsetup.exe to install or reinstall the client when it is missing, its service will not run, or it is below MinimumClientVersion.' }
     [pscustomobject]@{ Name = 'RemoveClient';             Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClient';            Does = 'Runs the supported uninstall, ccmsetup.exe /uninstall, waits for the client service to go, and checks what is left.' }
     [pscustomobject]@{ Name = 'RemoveClientFolders';      Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientFolder';      Does = 'Deletes leftover client folders and SMSCFG.ini. Refused while the client is installed.' }
     [pscustomobject]@{ Name = 'RemoveClientRegistry';     Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientRegistry';    Does = 'Deletes leftover client registry keys. Refused while the client is installed.' }
@@ -1030,6 +1036,73 @@ function Repair-SctDeviceProvisioningMode {
     }
 }
 
+function Install-SctDeviceClient {
+    <#
+    .SYNOPSIS
+    Change ReinstallClient: installs or reinstalls the Configuration Manager client with ccmsetup.exe.
+    .DESCRIPTION
+    ACTS WHEN one of these is true (otherwise it says so and does nothing):
+      - the client is not installed (service CcmExec does not exist);
+      - the client service exists but is not running (try the repair ClientService first: it is lighter);
+      - MinimumClientVersion is set and the installed client is below it.
+    CHANGES: runs ccmsetup.exe with the install properties from the settings, then waits (InstallTimeoutMinutes)
+    for the service CcmExec to exist and run.
+    WHERE ccmsetup.exe COMES FROM: setting ClientSetupPath (a folder or the full path; the site's Client share is
+    the usual place). When that is empty, %windir%\ccmsetup\ccmsetup.exe if an earlier install left it. When
+    neither exists the step refuses. Setting ClientManagementPoint adds /mp:<name>, which makes ccmsetup download
+    the client files from that management point.
+    .NOTES
+    For devices that only reach the internet, Microsoft's route is not this step: deploy ccmsetup.msi from Intune
+    with a CCMSETUPCMD line, or use the cloud management gateway. On a project moving away from Configuration
+    Manager, use this only while devices are meant to stay co-managed. Cannot be named together with RemoveClient.
+    Not yet run on a real device; how ccmsetup.exe reports back is not confirmed (it hands the install to a service
+    and returns early), which is why this step watches the client service instead of the exit code.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $svc = Get-SctDeviceService -Name 'CcmExec'
+    $reason = ''
+    if ($null -eq $svc) { $reason = 'the client is not installed' }
+    elseif ($svc.Status -ne 'Running') { $reason = "the client service is $($svc.Status)" }
+    else {
+        $min = "$($Setting['MinimumClientVersion'])"
+        if ($min) {
+            $client = @(Get-SctDeviceCim -Namespace 'root\ccm' -ClassName 'SMS_Client')
+            $version = ''
+            if ($client.Count -gt 0) { $version = "$($client[0].ClientVersion)" }
+            if (-not $version) { $reason = 'the client reports no version' }
+            elseif ([version]$version -lt [version]$min) { $reason = "client version $version is below $min" }
+        }
+    }
+    if (-not $reason) { return 'The client is installed, running and not below the minimum version; nothing to reinstall.' }
+    $setup = ''
+    $given = "$($Setting['ClientSetupPath'])"
+    if ($given) {
+        if ($given -match '(?i)ccmsetup\.exe$') { $setup = $given } else { $setup = Join-Path $given 'ccmsetup.exe' }
+    }
+    else { $setup = [Environment]::ExpandEnvironmentVariables('%windir%\ccmsetup\ccmsetup.exe') }
+    if (-not (Test-SctDevicePath -Path $setup)) { throw "ccmsetup.exe was not found at $setup. Set ClientSetupPath at the top of the script (or in a settings file) to the site's Client folder." }
+    $arguments = New-Object System.Collections.Generic.List[string]
+    $mp = "$($Setting['ClientManagementPoint'])"
+    $properties = @($Setting['ClientInstallProperty'] | Where-Object { $_ })
+    if ($mp -and @($properties | Where-Object { $_ -match '(?i)^/mp:' }).Count -eq 0) { $arguments.Add("/mp:$mp") }
+    foreach ($p in $properties) { $arguments.Add("$p") }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client', "ccmsetup.exe $($arguments.ToArray() -join ' ') (because $reason)")) {
+        $code = Start-SctDeviceProcess -FilePath $setup -ArgumentList $arguments.ToArray()
+        $tries = [int]([math]::Max(1, [int]$Setting['InstallTimeoutMinutes'] * 6))
+        for ($i = 0; $i -lt $tries; $i++) {
+            $now = Get-SctDeviceService -Name 'CcmExec'
+            if ($null -ne $now -and $now.Status -eq 'Running') { return "Reinstalled because $reason (ccmsetup exit code $code); the client service is running." }
+            Wait-SctDevice -Seconds 10
+        }
+        throw "ccmsetup.exe was started because $reason (exit code $code) but the client service is not running after $($Setting['InstallTimeoutMinutes']) minutes. See %windir%\ccmsetup\logs\ccmsetup.log."
+    }
+}
+
 function Remove-SctDeviceClient {
     <#
     .SYNOPSIS
@@ -1235,6 +1308,7 @@ function Invoke-SctDeviceCheck {
         if ($known -notcontains $r) { throw "Unknown repair '$r' in the Repair line at the top of the script. Known repairs: $($known -join ', ')." }
         if ($Repair -notcontains $r) { $Repair += $r }
     }
+    if ($Repair -contains 'ReinstallClient' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ReinstallClient cannot be named together with RemoveClient or its clean-up steps.' }
     $folder = $setting['LocalPath']
     $rows = New-Object System.Collections.Generic.List[object]
     foreach ($check in $script:SctDeviceCheckTable) {
@@ -1380,7 +1454,9 @@ function Export-SctDeviceScript {
     $checkIds = @($script:SctDeviceRepairTable | Where-Object { $Repair -contains $_.Name -and $_.Kind -eq 'Repair' } | ForEach-Object { "'$($_.CheckId)'" })
     $wantsRemoval = ($Repair -contains 'RemoveClient')
     $wantsCleanup = (@($Repair | Where-Object { $_ -like 'RemoveClient?*' }).Count -gt 0)
+    $wantsReinstall = ($Repair -contains 'ReinstallClient')
     if ($Force -and $Repair.Count -eq 0) { throw '-Force needs at least one repair named with -Repair.' }
+    if ($Repair -contains 'ReinstallClient' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ReinstallClient cannot be named together with RemoveClient or its clean-up steps.' }
     $forceText = ''
     if ($Force) { $forceText = ' -Force' }
     $stamp = "# Written by Export-SctDeviceScript $($script:SctDeviceVersion) for $Target. Repairs in this file: $(if ($Repair.Count) { $Repair -join ', ' } else { 'none' })$(if ($Force) { ' (forced: run on every device)' }).`r`n"
@@ -1396,7 +1472,9 @@ else { `$bad = @(`$rows | Where-Object { `$_.Status -eq 'Fail' }) }
 if (`$left.Count -gt 0 -and `$null -ne `$left[0].Data) {
     if (`$$wantsRemoval -and `$left[0].Data.ClientInstalled) { `$bad += `$left[0] }
     if (`$$wantsCleanup -and -not `$left[0].Data.ClientInstalled -and `$left[0].Data.RemnantCount -gt 0) { `$bad += `$left[0] }
+    if (`$$wantsReinstall -and -not `$left[0].Data.ClientInstalled) { `$bad += `$left[0] }
 }
+if (`$$wantsReinstall) { `$bad += @(`$rows | Where-Object { (`$_.Id -eq 'SCT.DEV.001' -and `$_.Status -eq 'Warning') -or (`$_.Id -eq 'SCT.DEV.002' -and `$_.Status -eq 'Fail') }) }
 if (`$bad.Count -gt 0 -or `$$([bool]$Force)) { exit 1 }
 exit 0
 "@

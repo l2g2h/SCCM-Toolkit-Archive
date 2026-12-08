@@ -87,7 +87,37 @@ A check that throws becomes an Investigate row; it never stops the run. Skipped 
 | HardwareInventory | SCT.DEV.006 | Asks the client to start a hardware inventory cycle |
 | ProvisioningMode | SCT.DEV.007 | Calls the client's SetClientProvisioningMode with false |
 
-Not built: reinstalling the client.
+## Reinstalling the client (a change, only when named)
+
+`ReinstallClient` runs `ccmsetup.exe` when one of these is true: the client is not installed, its service is not
+running, or `MinimumClientVersion` is set and the client is below it. Otherwise it does nothing. These are the
+cases the classic client-health tool reinstalls for.
+
+| Setting (top of the script, or a settings file) | Meaning |
+|---|---|
+| `ClientSetupPath` | Folder or full path of `ccmsetup.exe`, usually the site's Client share. Empty: `%windir%\ccmsetup\ccmsetup.exe` if an earlier install left it, otherwise the step refuses |
+| `ClientManagementPoint` | Added as `/mp:<name>`: ccmsetup downloads the client files from that management point |
+| `ClientInstallProperty` | Install properties, for example `SMSSITECODE=CON`, `FSP=...` |
+| `InstallTimeoutMinutes` | How long to wait for the client service to run (30) |
+| `MinimumClientVersion` | Below this, the client is reinstalled |
+
+```powershell
+Invoke-SctDeviceCheck -Repair ReinstallClient -WhatIf
+Invoke-SctDeviceCheck -Repair ReinstallClient
+```
+
+It cannot be named together with `RemoveClient`. For devices that only reach the internet Microsoft's route is
+different: deploy `ccmsetup.msi` from Intune with a `CCMSETUPCMD` line, or use the cloud management gateway; this
+step does not do that. Sources:
+https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties and
+https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers
+
+### What the classic client-health tool covers that this module does not yet
+
+Listed so the gap is visible; none is built: client cache size correction, client log size, a DNS record check,
+display and other driver checks, a required-updates share, the local client database check, a compliance state
+refresh, the Windows Update agent handler repair, a restart reminder for the user, and automatic client upgrade
+on every run.
 
 ## Removing the client (changes, each only when named)
 

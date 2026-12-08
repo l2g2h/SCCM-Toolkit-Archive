@@ -44,10 +44,10 @@ Describe 'SccmToolkit.Device' {
     }
     AfterAll { Remove-Variable -Name SctDevTestCalls -Scope Global -ErrorAction SilentlyContinue }
 
-    It 'lists 17 checks, 5 repairs and 4 changes, each tied to a listed check' {
+    It 'lists 17 checks, 5 repairs and 5 changes, each tied to a listed check' {
         @(Get-SctDeviceCheck).Count | Should -Be 17
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 5
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 4
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 5
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
         (Test-SctDeviceClientService).Priority | Should -Be 'High'
         $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
@@ -249,6 +249,38 @@ Describe 'SccmToolkit.Device' {
         $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Confirm:$false 3>$null)
         @($global:SctDevTestCalls).Count | Should -Be 0
         Remove-Item -LiteralPath $file -Force
+    }
+    It 'does not reinstall a healthy client, and never unless ReinstallClient is named' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { $null }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientService -Confirm:$false)
+        @($global:SctDevTestCalls | Where-Object { $_ -like 'Run*' }).Count | Should -Be 0
+    }
+    It 'reinstalls a missing client with the management point and the install properties from the settings' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { if ($Name -eq 'CcmExec') { return $null }; [pscustomobject]@{ Name = $Name; Status = 'Running'; StartType = 'Automatic' } }
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
+        Set-Content -LiteralPath $file -Value (@{ InstallTimeoutMinutes = 1; ClientManagementPoint = 'mp01.contoso.com'; ClientInstallProperty = @('SMSSITECODE=CON') } | ConvertTo-Json)
+        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Run /mp:mp01.contoso.com SMSSITECODE=CON'
+        Remove-Item -LiteralPath $file -Force
+    }
+    It 'reinstalls a client below the minimum version and refuses when ccmsetup.exe cannot be found' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
+        Set-Content -LiteralPath $file -Value (@{ MinimumClientVersion = '5.00.9146.1000' } | ConvertTo-Json)
+        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls | Where-Object { $_ -like 'Run*' }).Count | Should -Be 1
+        $global:SctDevTestCalls = @()
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $false }
+        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Remove-Item -LiteralPath $file -Force
+    }
+    It 'refuses ReinstallClient together with RemoveClient' {
+        { Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient, RemoveClient } | Should -Throw
     }
     It 'refuses an unknown repair name' {
         { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw

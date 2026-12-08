@@ -1,6 +1,6 @@
 @{
     RootModule           = 'SccmToolkit.Device.psm1'
-    ModuleVersion        = '0.2.0'
+    ModuleVersion        = '0.3.0'
     GUID                 = 'b0a6c1de-4f1b-4c0a-9a55-7d2e1c3f8a21'
     Author               = 'SCCM-Toolkit contributors'
     Copyright            = '(c) SCCM-Toolkit contributors. MIT License.'
@@ -32,6 +32,7 @@
         'Test-SctDeviceIntuneExtension'
         'Test-SctDeviceClientRemnant'
         'Test-SctDeviceDnsRecord'
+        'Test-SctDeviceCloudKerberosTicket'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()

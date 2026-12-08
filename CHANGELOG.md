@@ -2,6 +2,13 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Cloud Kerberos trust: device module 0.3.0 and pack 0.3.0 (unreleased, not yet run on a device or a tenant)
+
+- Device check `SCT.DEV.019` (cloud Kerberos trust tickets): reads `AzureAdPrt`, `CloudTgt` and `OnPremTgt` from
+  `dsregcmd /status`. Report only. 19 checks.
+- Pack test `MP.CMMIG.3003`: an assigned settings catalog policy or custom profile turns on "Use Cloud Trust For On
+  Prem Auth". Investigate when none is found, because Group Policy can set it and is not visible to Graph.
+
 ## Report set (unreleased draft)
 
 - `Export-SccmReportSet.ps1`: one command that builds a folder of reports from a run: a summary page linking the

@@ -63,6 +63,7 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.016'; Command = 'Test-SctDeviceIntuneExtension';    Area = 'Ready to remove the client'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client'; Priority = 'Medium' }
     [pscustomobject]@{ Id = 'SCT.DEV.018'; Command = 'Test-SctDeviceDnsRecord';          Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.019'; Command = 'Test-SctDeviceCloudKerberosTicket'; Area = 'Co-management and join'; Priority = 'Low' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -798,6 +799,52 @@ function Test-SctDeviceJoinState {
     elseif ($domain) { $state = 'Active Directory only' }
     $data = [pscustomobject]@{ EntraJoined = $entra; DomainJoined = $domain; State = $state }
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary "$state."
+}
+
+function Test-SctDeviceCloudKerberosTicket {
+    <#
+    .SYNOPSIS
+    SCT.DEV.019. Did the signed-in user get the tickets that cloud Kerberos trust depends on?
+    .DESCRIPTION
+    READS: output of dsregcmd.exe /status, lines AzureAdPrt, CloudTgt and OnPremTgt (section SSO State).
+    DECIDES: Info always (report only, the maintainer's decision). The summary says which of the three were
+    reported as YES. When the lines are missing it says so: Windows prints the SSO State section only for a
+    signed-in user, so a run as SYSTEM (Intune, Configuration Manager, Group Policy start-up) cannot see them.
+    WHY: cloud Kerberos trust lets Windows Hello for Business reach on-premises file shares and applications
+    without a certificate authority. The policy can be set in Intune or in Group Policy, and Group Policy wins;
+    the tickets on the device are the proof that it works whichever of the two set it. The Microsoft 365 pack's
+    test MP.CMMIG.3003 reads the Intune side.
+    .NOTES
+    Report only. Tenant name, user name and device Id in the tool's output are deliberately NOT kept.
+    Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/entra/identity/authentication/kerberos#how-can-i-verify-that-my-device-has-a-partial-tgt
+    https://learn.microsoft.com/windows/security/identity-protection/hello-for-business/deploy/hybrid-cloud-kerberos-trust
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.019'; $name = 'Cloud Kerberos trust tickets'
+    $src = 'https://learn.microsoft.com/windows/security/identity-protection/hello-for-business/deploy/hybrid-cloud-kerberos-trust'
+    $lines = @(Invoke-SctDeviceCommand -FilePath 'dsregcmd.exe' -ArgumentList '/status')
+    $prt = $null; $cloud = $null; $onPrem = $null
+    foreach ($line in $lines) {
+        if ($line -match '^\s*AzureAdPrt\s*:\s*(\w+)') { $prt = ($Matches[1] -eq 'YES') }
+        if ($line -match '^\s*CloudTgt\s*:\s*(\w+)') { $cloud = ($Matches[1] -eq 'YES') }
+        if ($line -match '^\s*OnPremTgt\s*:\s*(\w+)') { $onPrem = ($Matches[1] -eq 'YES') }
+    }
+    $data = [pscustomobject]@{ PrimaryRefreshToken = $prt; CloudTgt = $cloud; OnPremTgt = $onPrem }
+    if ($null -eq $cloud -and $null -eq $onPrem) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary 'dsregcmd did not report CloudTgt or OnPremTgt. Windows shows them only to a signed-in user; run the check in the user''s session to see them.'
+    }
+    $words = @()
+    foreach ($pair in @(@('Primary refresh token', $prt), @('CloudTgt', $cloud), @('OnPremTgt', $onPrem))) {
+        $value = 'not reported'
+        if ($pair[1] -eq $true) { $value = 'YES' } elseif ($pair[1] -eq $false) { $value = 'NO' }
+        $words += ('{0}: {1}' -f $pair[0], $value)
+    }
+    $lead = 'The user holds the cloud ticket that cloud Kerberos trust uses.'
+    if ($cloud -ne $true) { $lead = 'The user holds no cloud ticket, so cloud Kerberos trust is not working for this sign-in.' }
+    New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary ($lead + ' ' + ($words -join '; ') + '.')
 }
 
 function Test-SctDeviceCertificate {

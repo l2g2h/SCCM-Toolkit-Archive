@@ -59,8 +59,8 @@ Describe 'SccmToolkit.Device' {
         Remove-Item -Path Function:\Set-SctDevTestSetting -ErrorAction SilentlyContinue
     }
 
-    It 'lists 18 checks, 6 repairs and 6 changes, each tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 18
+    It 'lists 19 checks, 6 repairs and 6 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 19
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 6
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 6
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
@@ -70,7 +70,7 @@ Describe 'SccmToolkit.Device' {
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 18
+        $rows.Count | Should -Be 19
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -137,6 +137,18 @@ Describe 'SccmToolkit.Device' {
         ($r | ConvertTo-Json -Depth 5) | Should -Not -Match 'Contoso'
         Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand { 'no such lines' }
         (Test-SctDeviceJoinState).Status | Should -Be 'Investigate'
+    }
+    It 'reports the cloud Kerberos trust tickets without judging them' {
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand { @('  AzureAdPrt : YES', '  CloudTgt : YES', '  OnPremTgt : NO', '  TenantName : Contoso') }
+        $r = Test-SctDeviceCloudKerberosTicket
+        $r.Status | Should -Be 'Info'
+        $r.Data.CloudTgt | Should -Be $true
+        $r.Data.OnPremTgt | Should -Be $false
+        ($r | ConvertTo-Json -Depth 5) | Should -Not -Match 'Contoso'
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand { '  AzureAdPrt : NO' }
+        $r = Test-SctDeviceCloudKerberosTicket
+        $r.Status | Should -Be 'Info'
+        $r.Summary | Should -Match 'signed-in user'
     }
     It 'fails on an expired certificate and warns on one expiring soon' {
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceCertificateList { [pscustomobject]@{ Store = $Store; Subject = 'CN=x'; Issuer = 'CN=Microsoft Intune MDM Device CA'; NotAfter = (Get-Date).AddDays(-3) } }

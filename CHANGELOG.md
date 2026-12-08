@@ -2,6 +2,14 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Word module 0.1.1 (unreleased)
+
+- **Fixed**: `Export-SctWordReport -ResultPath <results.json>` took the file itself for a result row and wrote a
+  document with no findings. It now reads the rows under `Results`, as the run script writes them. Giving rows
+  with `-Result` always worked, which is why the tests missed it; a test now uses a file.
+- The Word writer was copied again from its source at commit e413719, which took in the two fixes this copy had
+  made by hand. The copy now differs from the source only by the byte order mark.
+
 ## Site pack for Maester 0.1.1 (unreleased draft)
 
 - **Fixed**: an Info row showed the check's priority as its severity instead of Info. Maester prefers the severity

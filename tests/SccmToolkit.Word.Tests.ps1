@@ -48,6 +48,16 @@ Describe 'Export-SctWordReport' {
         $path = Export-SctWordReport -ResultPath $json -Path (Join-Path $TestDrive 'clean.docx')
         (Read-TestDocx -File $path) | Should -Match 'No check ended in Fail or Warning'
     }
+    It 'reads the results file the run script writes (rows under Results), not only a bare list' {
+        # The run script and Export-SctResult write one document: Tool, ModuleVersion, GeneratedAt, Results.
+        # Until 0.1.1 that document was taken for a single row and the report came out empty.
+        $json = Join-Path $TestDrive 'wrapped.json'
+        [pscustomobject]@{ Tool = 'SccmToolkit'; ModuleVersion = '0.14.1'; GeneratedAt = '2026-12-08T09:00:00'; Results = $script:Rows } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $json
+        $path = Export-SctWordReport -ResultPath $json -Path (Join-Path $TestDrive 'wrapped.docx')
+        $xml = Read-TestDocx -File $path
+        $xml | Should -Match 'SCT\.CLOUD\.004'
+        $xml | Should -Match 'Site CON'
+    }
     It 'names the source commit of the vendored Word writer' {
         (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\SccmToolkit.Word\SctWordWriter.ps1') -Raw) | Should -Match 'Commit:\s+[0-9a-f]{7}'
     }

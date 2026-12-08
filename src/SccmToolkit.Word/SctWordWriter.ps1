@@ -1,19 +1,19 @@
 # VENDORED COPY. Do not edit these functions here: change them in the source and copy again.
 #
 # Source:  https://github.com/l2g2h/maester-secure-score  folder powershell/internal/report/word
-# Commit:  16a9c22 (copied 2026-12-07)
+# Commit:  e413719 (copied 2026-12-08; first copy was 16a9c22 on 2026-12-07)
 # Files:   ConvertTo-MtWordText, Get-MtWordRun, Get-MtWordParagraph, Get-MtWordTable, Export-MtWordDocument
 # Licence: MIT, as that repository's LICENSE (Copyright (c) 2024 Maester Team); the Word writer was added in the fork.
 #
 # The function names are kept exactly as in the source so the two copies can be compared line by line.
-# Changes made by the copy, and nothing else: the byte order mark is removed, characters outside ASCII are written
-# as escapes, and the compression assembly is loaded for Windows PowerShell 5.1.
+# The ONLY change made by the copy: each file's byte order mark is removed. (The first copy also had to write
+# three characters as escapes and load the compression assembly for Windows PowerShell 5.1; both fixes were
+# taken into the source with commit e413719, so they now arrive with the copy.)
 #
 # SYNC RULE (maintainer, 2026-12-07): whenever the Word writer changes in either repository, the other is told
 # (handoffs/workstream-sccm-log.md and handoffs/workstream-maester-log.md, "Requests for other chats") and this
 # file is copied again with the new commit named above.
 
-Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
 
 function ConvertTo-MtWordText {
     <#
@@ -375,6 +375,9 @@ $declaration
     $folder = Split-Path -Path $fullPath -Parent
     if ($folder -and -not (Test-Path -LiteralPath $folder)) { New-Item -Path $folder -ItemType Directory -Force | Out-Null }
     if (Test-Path -LiteralPath $fullPath) { Remove-Item -LiteralPath $fullPath -Force }
+
+    # Windows PowerShell 5.1 does not load the compression assembly on its own.
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
 
     $stream = [System.IO.File]::Open($fullPath, [System.IO.FileMode]::CreateNew)
     try {

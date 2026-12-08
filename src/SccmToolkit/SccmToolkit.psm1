@@ -4264,6 +4264,152 @@ function Export-SctVerificationSheet {
     }
 }
 
+function ConvertTo-SctDocumentHtml {
+    <#
+    .SYNOPSIS
+    Turns the Data of a result row into HTML: a name-and-value table for an object, a table for a list of objects.
+    .DESCRIPTION
+    Internal: not exported. Used by Export-SctSiteDocumentation. Goes at most four levels deep; anything deeper is
+    written as compact JSON text so a page can never grow without end. All text is HTML-encoded.
+    .PARAMETER Value
+    The value to render.
+    .PARAMETER Depth
+    How deep this call is. Callers leave it at 0.
+    #>
+    [CmdletBinding()]
+    param($Value, [int] $Depth = 0)
+    $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+    if ($null -eq $Value) { return '' }
+    if ($Value -is [string] -or $Value -is [ValueType]) { return (& $encode $Value) }
+    if ($Depth -ge 4) { return (& $encode ($Value | ConvertTo-Json -Depth 3 -Compress)) }
+    if ($Value -is [System.Collections.IEnumerable] -and $Value -isnot [System.Collections.IDictionary]) {
+        $items = @($Value)
+        if ($items.Count -eq 0) { return '<span class="note">none</span>' }
+        $simple = @($items | Where-Object { $null -eq $_ -or $_ -is [string] -or $_ -is [ValueType] })
+        if ($simple.Count -eq $items.Count) { return (& $encode ($items -join ', ')) }
+        # A list of objects becomes one table; the columns are the names found on any item, in first-seen order.
+        $columns = New-Object System.Collections.Generic.List[string]
+        foreach ($item in $items) { foreach ($p in @($item.PSObject.Properties)) { if (-not $columns.Contains($p.Name)) { $columns.Add($p.Name) } } }
+        $b = New-Object System.Text.StringBuilder
+        [void]$b.Append('<table><tr>')
+        foreach ($c in $columns) { [void]$b.Append("<th>$(& $encode $c)</th>") }
+        [void]$b.Append('</tr>')
+        foreach ($item in $items) {
+            [void]$b.Append('<tr>')
+            foreach ($c in $columns) {
+                $cell = $null
+                $prop = $item.PSObject.Properties[$c]
+                if ($null -ne $prop) { $cell = $prop.Value }
+                [void]$b.Append("<td>$(ConvertTo-SctDocumentHtml -Value $cell -Depth ($Depth + 1))</td>")
+            }
+            [void]$b.Append('</tr>')
+        }
+        [void]$b.Append('</table>')
+        return $b.ToString()
+    }
+    $pairs = @()
+    if ($Value -is [System.Collections.IDictionary]) { $pairs = @($Value.Keys | ForEach-Object { [pscustomobject]@{ Name = $_; Value = $Value[$_] } }) }
+    else { $pairs = @($Value.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Value = $_.Value } }) }
+    if ($pairs.Count -eq 0) { return '' }
+    $b = New-Object System.Text.StringBuilder
+    [void]$b.Append('<table class="kv">')
+    foreach ($pair in $pairs) { [void]$b.Append("<tr><th>$(& $encode $pair.Name)</th><td>$(ConvertTo-SctDocumentHtml -Value $pair.Value -Depth ($Depth + 1))</td></tr>") }
+    [void]$b.Append('</table>')
+    $b.ToString()
+}
+
+function Export-SctSiteDocumentation {
+    <#
+    .SYNOPSIS
+    Writes a description of the site, as one JSON file and one self-contained HTML page, from the rows of a run.
+    .DESCRIPTION
+    DRAFT (0.14.0): first version, for the maintainer to try; its shape may change.
+
+    The assessment answers "what needs attention". This export answers "what is there": it lays out everything the
+    checks read (the Data of every row) by area, without verdict colours, as a record of the site before it changes.
+    It collects first and renders second: site-documentation.json holds the same content the page shows, so another
+    tool (or a later Word export) can use it without reading the site again.
+
+    It reads nothing from the site itself. What it shows is exactly what the checks of that run read, so it grows
+    whenever a check is added. Rows that could not be read are listed at the end under "Not read".
+    .PARAMETER Result
+    Rows from Invoke-SctAssessment or Import-SctResult.
+    .PARAMETER Path
+    Folder to write site-documentation.json and site-documentation.html to. Created when missing.
+    .PARAMETER Title
+    Heading of the page.
+    .EXAMPLE
+    Export-SctSiteDocumentation -Result (Import-SctResult -Path .\Output\20261207-124200\results.json) -Path .\Output\doc
+    .OUTPUTS
+    One object with the two file paths and the number of rows shown and not read.
+    .NOTES
+    The files hold the site code, server names, account names and collection names: keep them out of public places.
+    Not yet run on the rows of a real site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]] $Result,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [string] $Title = 'Configuration Manager site documentation'
+    )
+    $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+    $read = @($Result | Where-Object { [string]$_.Status -ne 'Investigate' -and [string]$_.Status -ne 'Skipped' })
+    $notRead = @($Result | Where-Object { [string]$_.Status -eq 'Investigate' -or [string]$_.Status -eq 'Skipped' })
+    # Site inventory first: it is the part a reader wants first. The other areas follow by name.
+    $areas = @($read | ForEach-Object { [string]$_.Area } | Sort-Object -Unique)
+    $ordered = @($areas | Where-Object { $_ -eq 'Site inventory' }) + @($areas | Where-Object { $_ -ne 'Site inventory' })
+    $siteCodes = @($Result | ForEach-Object { [string](Get-SctRowValue -Row $_ -Name 'SiteCode') } | Where-Object { $_ } | Sort-Object -Unique)
+    $sections = New-Object System.Collections.Generic.List[object]
+    foreach ($area in $ordered) {
+        $items = @($read | Where-Object { [string]$_.Area -eq $area } | Sort-Object Id | ForEach-Object {
+                [pscustomobject]@{ Id = $_.Id; Name = $_.Name; Summary = $_.Summary; Source = (Get-SctRowValue -Row $_ -Name 'Source'); Verified = [bool](Get-SctRowValue -Row $_ -Name 'Verified'); Data = (Get-SctRowValue -Row $_ -Name 'Data') }
+            })
+        $sections.Add([pscustomobject]@{ Area = $area; Items = $items })
+    }
+    $document = [pscustomobject]@{
+        Title     = $Title
+        SiteCode  = ($siteCodes -join ', ')
+        WrittenAt = (Get-Date).ToString('s')
+        Sections  = $sections.ToArray()
+        NotRead   = @($notRead | Sort-Object Id | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Name = $_.Name; Reason = $_.Summary } })
+    }
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+    $jsonPath = Join-Path $Path 'site-documentation.json'
+    $htmlPath = Join-Path $Path 'site-documentation.html'
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($jsonPath, ($document | ConvertTo-Json -Depth 12), $utf8)
+
+    $b = New-Object System.Text.StringBuilder
+    [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>")
+    [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-bottom:1px solid #d0d0d0}h3{font-size:1rem;margin:1.4rem 0 .2rem}table{border-collapse:collapse;margin:.3rem 0}th,td{border:1px solid #d0d0d0;padding:.25rem .5rem;text-align:left;vertical-align:top;font-size:.85rem}th{background:#f3f3f3}table.kv th{width:16rem}.note{color:#555;font-size:.85rem}.id{color:#555;font-size:.8rem}nav a{margin-right:1rem}</style></head><body>')
+    [void]$b.AppendLine("<h1>$(& $encode $Title)</h1>")
+    [void]$b.AppendLine("<p class=`"note`">Site $(& $encode $document.SiteCode). Written $($document.WrittenAt) from the rows of an assessment run: $($read.Count) item(s) shown, $($notRead.Count) not read. This page records what is there; it does not judge it.</p>")
+    [void]$b.Append('<nav>')
+    $n = 0
+    foreach ($section in $document.Sections) { $n++; [void]$b.Append("<a href=`"#s$n`">$(& $encode $section.Area)</a>") }
+    [void]$b.AppendLine('</nav>')
+    $n = 0
+    foreach ($section in $document.Sections) {
+        $n++
+        [void]$b.AppendLine("<h2 id=`"s$n`">$(& $encode $section.Area)</h2>")
+        foreach ($item in $section.Items) {
+            $mark = ''
+            if (-not $item.Verified) { $mark = ' <span class="note">(read by a check not yet confirmed against the console)</span>' }
+            [void]$b.AppendLine("<h3>$(& $encode $item.Name) <span class=`"id`">$(& $encode $item.Id)</span>$mark</h3>")
+            [void]$b.AppendLine("<p>$(& $encode $item.Summary)</p>")
+            [void]$b.AppendLine((ConvertTo-SctDocumentHtml -Value $item.Data))
+        }
+    }
+    if ($document.NotRead.Count -gt 0) {
+        [void]$b.AppendLine('<h2>Not read</h2><table><tr><th>Id</th><th>Item</th><th>Reason</th></tr>')
+        foreach ($row in $document.NotRead) { [void]$b.AppendLine("<tr><td>$(& $encode $row.Id)</td><td>$(& $encode $row.Name)</td><td>$(& $encode $row.Reason)</td></tr>") }
+        [void]$b.AppendLine('</table>')
+    }
+    [void]$b.AppendLine('</body></html>')
+    [IO.File]::WriteAllText($htmlPath, $b.ToString(), $utf8)
+    [pscustomobject]@{ Json = $jsonPath; Html = $htmlPath; Shown = $read.Count; NotRead = $notRead.Count }
+}
+
 function Export-SctCombinedReport {
     <#
     .SYNOPSIS
@@ -4410,4 +4556,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctVerificationSheet, Export-SctApplicationInventory
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory

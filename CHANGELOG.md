@@ -10,6 +10,8 @@ The two exports below are drafts for the maintainer to try; the choices made in 
   summary that starts "Could not run:", the same word the Maester pack uses. `Skipped` is kept and now only means
   there is nothing to judge. Saved runs from before 0.14.0 still show `Skipped` for the two site server checks.
 - New check SCT.REPL.013 `Test-SctRunScript`: scripts in the Run Scripts library (Info; not verified). 56 checks.
+- Draft `Export-SctSiteDocumentation`: a description of the site (what is there, not what is wrong) as
+  `site-documentation.json` and one self-contained `site-documentation.html`, built from the rows of a run.
 - Draft `Export-SctVerificationSheet`: a Markdown worksheet for comparing a run with the console (finding, where to look, verified or not, a "Matches?" column). `Get-SctCheck` has a new column `Console` with the same paths, and every check has one.
 - Draft `Export-SctApplicationInventory`: a read-only export of every application and deployment type (install and uninstall command lines, content source, detection method, install context) to CSV and JSON, as the worklist for repackaging into Intune. Not yet run against a site that has applications; the XML element names are from general knowledge of the format.
 

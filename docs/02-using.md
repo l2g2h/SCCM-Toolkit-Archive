@@ -121,6 +121,21 @@ Each half keeps its own status words (the site: Pass, Warning, Fail, Info, Inves
 
 The page holds server names, the site code and device counts of a tenant. Keep it out of public places and out of GitHub.
 
+## Site documentation: what is there
+
+Draft, added in 0.14.0; **not yet run on the rows of a real site**.
+
+```powershell
+$rows = Import-SctResult -Path .\Output\<time stamp>\results.json
+Export-SctSiteDocumentation -Result $rows -Path .\Output\<time stamp>\doc
+```
+
+Writes `site-documentation.json` and `site-documentation.html`. The assessment says what needs attention; this
+page lays out everything the checks read, by area (site inventory first), with no verdict colours, as a record
+of the site before it changes. Rows that could not be read are listed at the end. It reads nothing from the site
+itself, so it shows exactly as much as the checks of that run read. The files hold server, account and
+collection names: keep them out of public places.
+
 ## Draft: a worksheet for comparing a run with the console
 
 Draft, added in 0.14.0 for the maintainer to try; its shape may change.

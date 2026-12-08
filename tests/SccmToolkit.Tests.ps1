@@ -844,11 +844,11 @@ Describe 'Skipping checks the account has no access for' {
         (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SRV.001' }).Requires | Should -Be 'ServerWmi'
         (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SITE.001' }).Requires | Should -Be 'Provider'
     }
-    It 'shows skipped checks in the HTML report' {
+    It 'shows checks that could not run in the HTML report' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
         $path = Join-Path $TestDrive 'skipped.html'
         Test-SctSiteServerDisk -SiteCode CON | Export-SctHtmlReport -Path $path | Out-Null
-        (Get-Content -LiteralPath $path -Raw) | Should -Match '1 check\(s\) were skipped'
+        (Get-Content -LiteralPath $path -Raw) | Should -Match '1 check\(s\) could not run'
     }
 }
 
@@ -1537,6 +1537,36 @@ Describe 'Test-SctReportingPoint' {
     It 'reports none' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctReportingPoint -SiteCode CON).Summary | Should -Match 'no reporting services point'
+    }
+}
+
+Describe 'Export-SctSiteDocumentation' {
+    It 'writes the JSON and the page, site inventory first, data as tables, text encoded, unread rows apart' {
+        $rows = @(
+            [pscustomobject]@{ Id = 'SCT.SEC.003'; Name = 'Administrative users'; Area = 'Security'; Status = 'Info'; Summary = '2 users'; SiteCode = 'CON'; Source = ''; Verified = $false
+                Data = [pscustomobject]@{ Count = 2; Users = @([pscustomobject]@{ Name = 'CONTOSO\admin1'; Roles = @('Full Administrator') }, [pscustomobject]@{ Name = '<script>'; Roles = @() }) } }
+            [pscustomobject]@{ Id = 'SCT.INV.001'; Name = 'Hierarchy'; Area = 'Site inventory'; Status = 'Info'; Summary = 'One primary site'; SiteCode = 'CON'; Source = ''; Verified = $true
+                Data = [pscustomobject]@{ Sites = 1; Type = 'Primary' } }
+            [pscustomobject]@{ Id = 'SCT.SRV.001'; Name = 'Disks'; Area = 'Site server'; Status = 'Investigate'; Summary = 'Could not run: Access is denied.'; SiteCode = 'CON'; Source = ''; Verified = $false; Data = $null }
+        )
+        $out = Join-Path $TestDrive 'doc'
+        $r = Export-SctSiteDocumentation -Result $rows -Path $out
+        $r.Shown | Should -Be 2
+        $r.NotRead | Should -Be 1
+        $doc = Get-Content -LiteralPath $r.Json -Raw | ConvertFrom-Json
+        $doc.Sections[0].Area | Should -Be 'Site inventory'
+        $doc.SiteCode | Should -Be 'CON'
+        $page = Get-Content -LiteralPath $r.Html -Raw
+        $page | Should -Match '(?s)Site inventory</h2>.*Security</h2>.*Not read</h2>'
+        $page | Should -Match '<th>Name</th><th>Roles</th>'
+        $page | Should -Match '&lt;script&gt;'
+        $page | Should -Not -Match '<script>'
+        $page | Should -Match 'Access is denied'
+    }
+    It 'writes an empty page for a run with no rows' {
+        $r = Export-SctSiteDocumentation -Result @() -Path (Join-Path $TestDrive 'doc-empty')
+        $r.Shown | Should -Be 0
+        Test-Path -LiteralPath $r.Html | Should -Be $true
     }
 }
 

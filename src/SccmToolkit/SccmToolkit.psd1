@@ -72,6 +72,7 @@
         'Compare-SctResult'
         'Export-SctHtmlReport'
         'Export-SctCombinedReport'
+        'Export-SctSiteDocumentation'
         'Export-SctVerificationSheet'
         'Export-SctApplicationInventory'
         'Get-SctSiteCode'

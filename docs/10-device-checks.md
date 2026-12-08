@@ -16,6 +16,10 @@ A repair runs only when both are true:
 1. its name was given to `-Repair` on the command line (or was named when a file was exported), and
 2. the check it belongs to reported Fail or Warning on that device.
 
+The second condition only ever stops a repair; it never starts one. A repair that was not named does not run,
+whatever the checks find. Naming a repair on a device that does not have that problem does nothing and is
+recorded as `NotNeeded`.
+
 A settings file cannot switch a repair on. A name such as `Repair` or `Fix` in a settings file is refused with a
 warning. `-WhatIf` shows what each named repair would do and changes nothing.
 
@@ -123,9 +127,16 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 - A second module plus a generated single file.
 - Defaults at the top of the file, with a JSON file or editing the block as the two ways to change them.
 - Repairs must be named; an export command writes files for a named delivery route and asks when none is given.
-- Local JSON and log always; file share and web post as options; a receiving service wanted (design to follow).
+- Local JSON and log always; file share and web post as options.
+- Receiving end, four possibilities recorded; only the first is to be built now, the others may come later or
+  from a contributor:
+  1. No service: the file share plus a command that gathers the JSON files into one report (next to build).
+  2. An Azure Function that writes to a storage table, protected by a key.
+  3. A Log Analytics workspace through Microsoft's Logs Ingestion API, with workbooks for reporting.
+  4. A web service on IIS with a SQL Server database, as the classic client-health tool has.
+- Limits and verdicts below are accepted for now and are to be reviewed after the first real run.
 
-## Chosen by the builder, to be confirmed
+## Accepted for now, to be reviewed after the first real run
 
 | Choice | Value now |
 |---|---|

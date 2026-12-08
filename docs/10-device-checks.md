@@ -69,6 +69,10 @@ Invoke-SctDeviceCheck -Repair HardwareInventory -Force               # run it ev
 | SCT.DEV.016 | Intune Management Extension | service IntuneManagementExtension | Info | |
 | SCT.DEV.017 | Leftovers of the client | service CcmExec; known folders, file, registry keys, certificate store | Info with the client installed; without it Pass when clean, Warning when leftovers remain | RemoveClient and three clean-up steps |
 
+Priority (accepted 2026-12-07, to be reviewed after the first real run). High: 002, 003, 007, 012, 014, 015.
+Medium: 001, 004, 005, 006, 009, 010, 017. Low: 008, 011, 013, 016. Same rule as the site checks: High stops
+management or a cutover, Medium needs cleanup or a decision, Low is a fact for planning.
+
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
 
@@ -189,6 +193,9 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 - Client removal in three forms: report, supported uninstall with verification, leftover clean-up as separately
   named steps.
 - `-Force`: a named repair runs even where its check is content; `-Force` alone runs nothing.
+- Repairs are never switched on by a settings file (asked twice, 2026-12-07): named on the command line or at
+  export only. The reference client-health tools do it the other way, with an on/off line per repair in their
+  settings file; the stricter way was chosen on purpose.
 - Local JSON and log always; file share and web post as options.
 - Receiving end, four possibilities recorded; only the first is to be built now, the others may come later or
   from a contributor:

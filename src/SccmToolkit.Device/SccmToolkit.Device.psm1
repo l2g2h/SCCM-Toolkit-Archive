@@ -37,23 +37,23 @@ $script:SctDeviceVersion = '0.1.0'
 # 2. Tables
 # =====================================================================================================
 $script:SctDeviceCheckTable = @(
-    [pscustomobject]@{ Id = 'SCT.DEV.001'; Command = 'Test-SctDeviceClientVersion';      Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.002'; Command = 'Test-SctDeviceClientService';      Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.003'; Command = 'Test-SctDeviceWmiRepository';      Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.004'; Command = 'Test-SctDeviceSiteAssignment';     Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.005'; Command = 'Test-SctDeviceDependentService';   Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.006'; Command = 'Test-SctDeviceHardwareInventory';  Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.007'; Command = 'Test-SctDeviceProvisioningMode';   Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.008'; Command = 'Test-SctDeviceClientCache';        Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.009'; Command = 'Test-SctDevicePendingRestart';     Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.010'; Command = 'Test-SctDeviceDiskSpace';          Area = 'Client health' }
-    [pscustomobject]@{ Id = 'SCT.DEV.011'; Command = 'Test-SctDeviceCoManagement';       Area = 'Co-management and join' }
-    [pscustomobject]@{ Id = 'SCT.DEV.012'; Command = 'Test-SctDeviceMdmEnrollment';      Area = 'Co-management and join' }
-    [pscustomobject]@{ Id = 'SCT.DEV.013'; Command = 'Test-SctDeviceJoinState';          Area = 'Co-management and join' }
-    [pscustomobject]@{ Id = 'SCT.DEV.014'; Command = 'Test-SctDeviceCertificate';        Area = 'Co-management and join' }
-    [pscustomobject]@{ Id = 'SCT.DEV.015'; Command = 'Test-SctDeviceUpdateSource';       Area = 'Ready to remove the client' }
-    [pscustomobject]@{ Id = 'SCT.DEV.016'; Command = 'Test-SctDeviceIntuneExtension';    Area = 'Ready to remove the client' }
-    [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client' }
+    [pscustomobject]@{ Id = 'SCT.DEV.001'; Command = 'Test-SctDeviceClientVersion';      Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.002'; Command = 'Test-SctDeviceClientService';      Area = 'Client health'; Priority = 'High' }
+    [pscustomobject]@{ Id = 'SCT.DEV.003'; Command = 'Test-SctDeviceWmiRepository';      Area = 'Client health'; Priority = 'High' }
+    [pscustomobject]@{ Id = 'SCT.DEV.004'; Command = 'Test-SctDeviceSiteAssignment';     Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.005'; Command = 'Test-SctDeviceDependentService';   Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.006'; Command = 'Test-SctDeviceHardwareInventory';  Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.007'; Command = 'Test-SctDeviceProvisioningMode';   Area = 'Client health'; Priority = 'High' }
+    [pscustomobject]@{ Id = 'SCT.DEV.008'; Command = 'Test-SctDeviceClientCache';        Area = 'Client health'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.009'; Command = 'Test-SctDevicePendingRestart';     Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.010'; Command = 'Test-SctDeviceDiskSpace';          Area = 'Client health'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.011'; Command = 'Test-SctDeviceCoManagement';       Area = 'Co-management and join'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.012'; Command = 'Test-SctDeviceMdmEnrollment';      Area = 'Co-management and join'; Priority = 'High' }
+    [pscustomobject]@{ Id = 'SCT.DEV.013'; Command = 'Test-SctDeviceJoinState';          Area = 'Co-management and join'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.014'; Command = 'Test-SctDeviceCertificate';        Area = 'Co-management and join'; Priority = 'High' }
+    [pscustomobject]@{ Id = 'SCT.DEV.015'; Command = 'Test-SctDeviceUpdateSource';       Area = 'Ready to remove the client'; Priority = 'High' }
+    [pscustomobject]@{ Id = 'SCT.DEV.016'; Command = 'Test-SctDeviceIntuneExtension';    Area = 'Ready to remove the client'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client'; Priority = 'Medium' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -64,6 +64,9 @@ $script:SctDeviceRemnant = [ordered]@{
     Registry     = @('HKLM:\SOFTWARE\Microsoft\CCM', 'HKLM:\SOFTWARE\Microsoft\CCMSetup', 'HKLM:\SOFTWARE\Microsoft\SMS')
     Certificates = @('SMS')
 }
+
+# Priority: High = stops management or a cutover; Medium = needs cleanup or a decision; Low = a fact for planning.
+# The values above were accepted by the maintainer on 2026-12-07, to be reviewed after the first real run.
 
 # A repair belongs to exactly one check and runs only when (a) it was named and (b) that check found the problem.
 $script:SctDeviceRepairTable = @(
@@ -310,14 +313,16 @@ function New-SctDeviceResult {
     )
     $row = @($script:SctDeviceCheckTable | Where-Object { $_.Id -eq $Id })
     $area = ''
+    $priority = ''
     $repair = ''
-    if ($row.Count -gt 0) { $area = $row[0].Area }
+    if ($row.Count -gt 0) { $area = $row[0].Area; $priority = $row[0].Priority }
     $r = @($script:SctDeviceRepairTable | Where-Object { $_.CheckId -eq $Id })
     if ($r.Count -gt 0) { $repair = (@($r | ForEach-Object { $_.Name }) -join ', ') }
     [pscustomobject]@{
         Id           = $Id
         Name         = $Name
         Area         = $area
+        Priority     = $priority
         Status       = $Status
         Summary      = $Summary
         ComputerName = $env:COMPUTERNAME
@@ -1128,7 +1133,7 @@ function Get-SctDeviceCheck {
         $r = @($script:SctDeviceRepairTable | Where-Object { $_.CheckId -eq $c.Id })
         $repair = ''
         if ($r.Count -gt 0) { $repair = (@($r | ForEach-Object { $_.Name }) -join ', ') }
-        [pscustomobject]@{ Id = $c.Id; Command = $c.Command; Area = $c.Area; Repair = $repair }
+        [pscustomobject]@{ Id = $c.Id; Command = $c.Command; Area = $c.Area; Priority = $c.Priority; Repair = $repair }
     }
 }
 

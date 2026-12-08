@@ -48,6 +48,8 @@ Describe 'SccmToolkit.Device' {
         @(Get-SctDeviceCheck).Count | Should -Be 17
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 5
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 4
+        @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
+        (Test-SctDeviceClientService).Priority | Should -Be 'High'
         $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
         foreach ($r in Get-SctDeviceRepair) { $ids -contains $r.CheckId | Should -Be $true }
     }

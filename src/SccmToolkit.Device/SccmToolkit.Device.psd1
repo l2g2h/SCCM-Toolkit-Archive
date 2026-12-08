@@ -30,6 +30,7 @@
         'Test-SctDeviceCertificate'
         'Test-SctDeviceUpdateSource'
         'Test-SctDeviceIntuneExtension'
+        'Test-SctDeviceClientRemnant'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()

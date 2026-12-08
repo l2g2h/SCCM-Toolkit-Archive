@@ -67,6 +67,7 @@ Invoke-SctDeviceCheck -Repair HardwareInventory -Force               # run it ev
 | SCT.DEV.014 | Management certificates | stores My and SMS: subject, issuer, end date | Fail expired; Warning within CertificateWarningDays; Info none found | |
 | SCT.DEV.015 | Windows Update scan source | registry Policies\...\WindowsUpdate | Warning when every update class points at WSUS; else Info | |
 | SCT.DEV.016 | Intune Management Extension | service IntuneManagementExtension | Info | |
+| SCT.DEV.017 | Leftovers of the client | service CcmExec; known folders, file, registry keys, certificate store | Info with the client installed; without it Pass when clean, Warning when leftovers remain | RemoveClient and three clean-up steps |
 
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
@@ -81,7 +82,39 @@ A check that throws becomes an Investigate row; it never stops the run. Skipped 
 | HardwareInventory | SCT.DEV.006 | Asks the client to start a hardware inventory cycle |
 | ProvisioningMode | SCT.DEV.007 | Calls the client's SetClientProvisioningMode with false |
 
-Not built: reinstalling the client and removing the client. Removal belongs to the change-script chapter.
+Not built: reinstalling the client.
+
+## Removing the client (changes, each only when named)
+
+The maintainer chose all three forms (2026-12-07): a report, the supported uninstall with verification, and
+clean-up of leftovers as separately named steps.
+
+| Name | What it does | Documented by Microsoft |
+|---|---|---|
+| (check SCT.DEV.017) | Report only: what is there, what was left | - |
+| RemoveClient | Runs `%windir%\ccmsetup\ccmsetup.exe /uninstall`, waits up to RemovalTimeoutMinutes (15) for the client service to go, then the check reports what is left. Deletes nothing itself | Yes |
+| RemoveClientFolders | Deletes leftover `%windir%\CCM`, `%windir%\ccmsetup`, `%windir%\ccmcache` and `%windir%\SMSCFG.ini` | No |
+| RemoveClientRegistry | Deletes leftover `HKLM:\SOFTWARE\Microsoft\CCM`, `CCMSetup` and `SMS` | No |
+| RemoveClientCertificates | Deletes the certificates in the local machine store `SMS` | No |
+
+Rules: none runs unless named. The three clean-up steps refuse to run while the client is installed, with or
+without `-Force`. All four ask for confirmation when run by hand and honour `-WhatIf`. The list of leftovers is
+general product knowledge and lives in one table, `$script:SctDeviceRemnant`; the WMI namespace `root\ccm` is not
+touched. The Windows Update scan-source values are reported by SCT.DEV.015 and not changed: Microsoft's advice
+is to set them by policy.
+
+```powershell
+Invoke-SctDeviceCheck -Repair RemoveClient -WhatIf
+Invoke-SctDeviceCheck -Repair RemoveClient
+Invoke-SctDeviceCheck -Repair RemoveClientFolders, RemoveClientRegistry, RemoveClientCertificates
+Export-SctDeviceScript -Target IntuneRemediation -Repair RemoveClient -OutputPath .\out
+```
+
+In an exported Intune pair the detect file exits 1 while the client is installed (RemoveClient named) or while
+leftovers remain on a device without the client (a clean-up step named).
+
+Before removing clients, read the site checks SCT.CLIENT.001 (automatic client push) and SCT.CLIENT.004
+(software update-based installation): either can put the client back.
 
 ## Settings
 
@@ -153,6 +186,9 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 - A second module plus a generated single file.
 - Defaults at the top of the file, with a JSON file or editing the block as the two ways to change them.
 - Repairs must be named; an export command writes files for a named delivery route and asks when none is given.
+- Client removal in three forms: report, supported uninstall with verification, leftover clean-up as separately
+  named steps.
+- `-Force`: a named repair runs even where its check is content; `-Force` alone runs nothing.
 - Local JSON and log always; file share and web post as options.
 - Receiving end, four possibilities recorded; only the first is to be built now, the others may come later or
   from a contributor:

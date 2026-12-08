@@ -13,6 +13,9 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - Results: local `results.json` and `device.log`; optional file share copy and https post, both off by default.
 - `-Force` (run and export): the repairs that were named run on every device, not only where the check found the
   problem. `-Force` without `-Repair` runs nothing.
+- Client removal, each step only when named: check `SCT.DEV.017` (report of leftovers), `RemoveClient` (the
+  supported `ccmsetup.exe /uninstall` plus verification), and `RemoveClientFolders`, `RemoveClientRegistry`,
+  `RemoveClientCertificates` (leftover clean-up, refused while the client is installed). 17 checks now.
 - `Export-SctDeviceReport`: one HTML page and one CSV from a folder or share of device results files.
 - Exported files are kept under Intune's 200 KB limit for platform scripts by a test.
 - Documentation: `docs/10-device-checks.md`. Tests: `tests/SccmToolkit.Device.Tests.ps1`.

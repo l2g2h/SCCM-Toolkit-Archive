@@ -38,18 +38,22 @@ Describe 'SccmToolkit.Device' {
         Mock -ModuleName SccmToolkit.Device Set-SctDeviceServiceState { $global:SctDevTestCalls += "Set $Name $StartupType" }
         Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceClientMethod { $global:SctDevTestCalls += "Method $MethodName" }
         Mock -ModuleName SccmToolkit.Device Send-SctDeviceWebRequest { $global:SctDevTestCalls += "Post $Uri" }
+        Mock -ModuleName SccmToolkit.Device Start-SctDeviceProcess { $global:SctDevTestCalls += "Run $ArgumentList"; 0 }
+        Mock -ModuleName SccmToolkit.Device Wait-SctDevice { }
+        Mock -ModuleName SccmToolkit.Device Remove-SctDeviceItem { $global:SctDevTestCalls += "Delete $Path" }
     }
     AfterAll { Remove-Variable -Name SctDevTestCalls -Scope Global -ErrorAction SilentlyContinue }
 
-    It 'lists 16 checks and 5 repairs, each repair tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 16
-        @(Get-SctDeviceRepair).Count | Should -Be 5
+    It 'lists 17 checks, 5 repairs and 4 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 17
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 5
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 4
         $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
         foreach ($r in Get-SctDeviceRepair) { $ids -contains $r.CheckId | Should -Be $true }
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 16
+        $rows.Count | Should -Be 17
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -188,6 +192,45 @@ Describe 'SccmToolkit.Device' {
         $page | Should -Match 'Stopped &lt;b&gt;'
         @(Import-Csv -LiteralPath $r.Csv).Count | Should -Be 4
         Remove-Item -LiteralPath $in, $out -Recurse -Force
+    }
+    It 'reports leftovers as a fact with the client, a warning without it, and passes on a clean device' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        (Test-SctDeviceClientRemnant).Status | Should -Be 'Info'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { $null }
+        $r = Test-SctDeviceClientRemnant
+        $r.Status | Should -Be 'Warning'
+        $r.Data.RemnantCount | Should -Be 8
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $false }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCertificateList { }
+        (Test-SctDeviceClientRemnant).Status | Should -Be 'Pass'
+    }
+    It 'never removes the client unless RemoveClient is named, and -WhatIf removes nothing' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientService -Force -Confirm:$false)
+        @($global:SctDevTestCalls | Where-Object { $_ -like 'Run*' -or $_ -like 'Delete*' }).Count | Should -Be 0
+        $global:SctDevTestCalls = @()
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RemoveClient -WhatIf)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'runs the supported uninstall when RemoveClient is named' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
+        Set-Content -LiteralPath $file -Value (@{ RemovalTimeoutMinutes = 1 } | ConvertTo-Json)
+        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Repair RemoveClient -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Run /uninstall'
+        Remove-Item -LiteralPath $file -Force
+    }
+    It 'refuses clean-up steps while the client is installed' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RemoveClientFolders, RemoveClientRegistry, RemoveClientCertificates -Force -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'deletes only the named kind of leftover once the client is gone' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService { $null }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RemoveClientRegistry -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 3
+        @($global:SctDevTestCalls | Where-Object { $_ -notlike 'Delete HKLM:*' }).Count | Should -Be 0
     }
     It 'refuses an unknown repair name' {
         { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw

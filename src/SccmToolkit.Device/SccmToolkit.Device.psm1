@@ -24,6 +24,7 @@ $script:SctDeviceDefault = [ordered]@{
     MaxHardwareInventoryDays = 10    # warn when the last hardware inventory is older (classic client-health default)
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
     CertificateWarningDays   = 30    # warn when a management certificate expires within this many days
+    RemovalTimeoutMinutes    = 15    # how long RemoveClient waits for the client service to disappear
     SkipCheck                = @()   # check Ids to leave out, e.g. @('SCT.DEV.010')
     LocalPath                = ''    # folder for results.json and device.log. Empty = %ProgramData%\SccmToolkit\Device
     ResultShare              = ''    # \\server\share to copy the results file to. Empty = off.
@@ -52,15 +53,31 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.014'; Command = 'Test-SctDeviceCertificate';        Area = 'Co-management and join' }
     [pscustomobject]@{ Id = 'SCT.DEV.015'; Command = 'Test-SctDeviceUpdateSource';       Area = 'Ready to remove the client' }
     [pscustomobject]@{ Id = 'SCT.DEV.016'; Command = 'Test-SctDeviceIntuneExtension';    Area = 'Ready to remove the client' }
+    [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client' }
 )
+
+# What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
+# about leftovers; this list is general product knowledge and is the only place the leftovers are named.
+$script:SctDeviceRemnant = [ordered]@{
+    Folders      = @('%windir%\CCM', '%windir%\ccmsetup', '%windir%\ccmcache')
+    Files        = @('%windir%\SMSCFG.ini')
+    Registry     = @('HKLM:\SOFTWARE\Microsoft\CCM', 'HKLM:\SOFTWARE\Microsoft\CCMSetup', 'HKLM:\SOFTWARE\Microsoft\SMS')
+    Certificates = @('SMS')
+}
 
 # A repair belongs to exactly one check and runs only when (a) it was named and (b) that check found the problem.
 $script:SctDeviceRepairTable = @(
-    [pscustomobject]@{ Name = 'ClientService';     CheckId = 'SCT.DEV.002'; Command = 'Repair-SctDeviceClientService';     Does = 'Sets the SMS Agent Host service to start automatically and starts it.' }
-    [pscustomobject]@{ Name = 'WmiRepository';     CheckId = 'SCT.DEV.003'; Command = 'Repair-SctDeviceWmiRepository';     Does = 'Runs winmgmt /salvagerepository.' }
-    [pscustomobject]@{ Name = 'DependentService';  CheckId = 'SCT.DEV.005'; Command = 'Repair-SctDeviceDependentService';  Does = 'Takes BITS, Windows Update, WMI and Cryptographic Services out of the Disabled state.' }
-    [pscustomobject]@{ Name = 'HardwareInventory'; CheckId = 'SCT.DEV.006'; Command = 'Repair-SctDeviceHardwareInventory'; Does = 'Asks the client to run a hardware inventory cycle now.' }
-    [pscustomobject]@{ Name = 'ProvisioningMode';  CheckId = 'SCT.DEV.007'; Command = 'Repair-SctDeviceProvisioningMode';  Does = 'Takes the client out of provisioning mode.' }
+    [pscustomobject]@{ Name = 'ClientService';     Kind = 'Repair'; CheckId = 'SCT.DEV.002'; Command = 'Repair-SctDeviceClientService';     Does = 'Sets the SMS Agent Host service to start automatically and starts it.' }
+    [pscustomobject]@{ Name = 'WmiRepository';     Kind = 'Repair'; CheckId = 'SCT.DEV.003'; Command = 'Repair-SctDeviceWmiRepository';     Does = 'Runs winmgmt /salvagerepository.' }
+    [pscustomobject]@{ Name = 'DependentService';  Kind = 'Repair'; CheckId = 'SCT.DEV.005'; Command = 'Repair-SctDeviceDependentService';  Does = 'Takes BITS, Windows Update, WMI and Cryptographic Services out of the Disabled state.' }
+    [pscustomobject]@{ Name = 'HardwareInventory'; Kind = 'Repair'; CheckId = 'SCT.DEV.006'; Command = 'Repair-SctDeviceHardwareInventory'; Does = 'Asks the client to run a hardware inventory cycle now.' }
+    [pscustomobject]@{ Name = 'ProvisioningMode';  Kind = 'Repair'; CheckId = 'SCT.DEV.007'; Command = 'Repair-SctDeviceProvisioningMode';  Does = 'Takes the client out of provisioning mode.' }
+    # Kind 'Change': removes something for good. Same rule (must be named), but the step itself decides whether it
+    # applies, because "the client is installed" is a fact, not a fault.
+    [pscustomobject]@{ Name = 'RemoveClient';             Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClient';            Does = 'Runs the supported uninstall, ccmsetup.exe /uninstall, waits for the client service to go, and checks what is left.' }
+    [pscustomobject]@{ Name = 'RemoveClientFolders';      Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientFolder';      Does = 'Deletes leftover client folders and SMSCFG.ini. Refused while the client is installed.' }
+    [pscustomobject]@{ Name = 'RemoveClientRegistry';     Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientRegistry';    Does = 'Deletes leftover client registry keys. Refused while the client is installed.' }
+    [pscustomobject]@{ Name = 'RemoveClientCertificates'; Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientCertificate'; Does = 'Deletes the client''s own certificates (store SMS). Refused while the client is installed.' }
 )
 
 $script:SctDeviceTargetTable = @(
@@ -180,6 +197,38 @@ function Invoke-SctDeviceClientMethod {
     Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName $MethodName -Arguments $Arguments -ErrorAction Stop
 }
 
+function Start-SctDeviceProcess {
+    <#
+    .SYNOPSIS
+    Starts a program, waits for it to end and returns its exit code. Used by RemoveClient only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $FilePath, [string[]] $ArgumentList)
+    $proc = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
+    $proc.ExitCode
+}
+
+function Wait-SctDevice {
+    <#
+    .SYNOPSIS
+    Waits a number of seconds. A function of its own so tests do not really wait.
+    #>
+    [CmdletBinding()]
+    param([int] $Seconds = 10)
+    Start-Sleep -Seconds $Seconds
+}
+
+function Remove-SctDeviceItem {
+    <#
+    .SYNOPSIS
+    Deletes a folder, file, registry key or certificate store content. Used by the three clean-up steps only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Path, [switch] $ChildrenOnly)
+    if ($ChildrenOnly) { Get-ChildItem -LiteralPath $Path -ErrorAction Stop | Remove-Item -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false }
+    else { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false }
+}
+
 function Send-SctDeviceWebRequest {
     <#
     .SYNOPSIS
@@ -264,7 +313,7 @@ function New-SctDeviceResult {
     $repair = ''
     if ($row.Count -gt 0) { $area = $row[0].Area }
     $r = @($script:SctDeviceRepairTable | Where-Object { $_.CheckId -eq $Id })
-    if ($r.Count -gt 0) { $repair = $r[0].Name }
+    if ($r.Count -gt 0) { $repair = (@($r | ForEach-Object { $_.Name }) -join ', ') }
     [pscustomobject]@{
         Id           = $Id
         Name         = $Name
@@ -818,6 +867,60 @@ function Test-SctDeviceIntuneExtension {
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data ([pscustomobject]@{ Installed = $true; Status = $svc.Status }) -Summary "The Intune Management Extension is installed, service $($svc.Status)."
 }
 
+function Get-SctDeviceRemnantList {
+    <#
+    .SYNOPSIS
+    Lists which of the known client leftovers exist on this device. Internal.
+    #>
+    [CmdletBinding()]
+    param()
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($kind in 'Folders', 'Files', 'Registry') {
+        foreach ($item in $script:SctDeviceRemnant[$kind]) {
+            $path = [Environment]::ExpandEnvironmentVariables($item)
+            if (Test-SctDevicePath -Path $path) { $found.Add([pscustomobject]@{ Kind = $kind; Path = $path }) }
+        }
+    }
+    foreach ($store in $script:SctDeviceRemnant['Certificates']) {
+        if (@(Get-SctDeviceCertificateList -Store $store).Count -gt 0) { $found.Add([pscustomobject]@{ Kind = 'Certificates'; Path = "Cert:\LocalMachine\$store" }) }
+    }
+    $found.ToArray()
+}
+
+function Test-SctDeviceClientRemnant {
+    <#
+    .SYNOPSIS
+    SCT.DEV.017. What would removing the client leave behind, or what has it left behind?
+    .DESCRIPTION
+    READS: service CcmExec; whether these exist: folders %windir%\CCM, %windir%\ccmsetup, %windir%\ccmcache; file
+    %windir%\SMSCFG.ini; registry keys HKLM:\SOFTWARE\Microsoft\CCM, CCMSetup and SMS; certificates in store SMS.
+    DECIDES: Info while the client is installed (the list is what belongs to it). Without the client: Pass when
+    none of them exists, Warning when some do (leftovers of an earlier removal).
+    WHY: Microsoft's uninstall is one command and says nothing about what stays. A leftover SMSCFG.ini or
+    certificate gives a reinstalled or re-imaged device its old identity.
+    .NOTES
+    Report only. The list of leftovers is general product knowledge, not a Microsoft list. The WMI namespace
+    root\ccm is not looked at. Changes that act on this check: RemoveClient, RemoveClientFolders,
+    RemoveClientRegistry, RemoveClientCertificates (each only when named). Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/manage-clients#BKMK_UninstalClient
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.017'; $name = 'Nothing is left of a removed client'
+    $src = 'https://learn.microsoft.com/intune/configmgr/core/clients/manage/manage-clients#BKMK_UninstalClient'
+    $installed = Test-SctDeviceClientPresent
+    $found = @(Get-SctDeviceRemnantList)
+    $data = [pscustomobject]@{ ClientInstalled = $installed; RemnantCount = $found.Count; Remnants = $found }
+    if ($installed) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary "The client is installed. $($found.Count) of its folders, files, registry keys and certificate stores are present; the uninstall is expected to remove most of them."
+    }
+    if ($found.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary 'The client is not installed and none of its known leftovers is present.'
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "The client is not installed but $($found.Count) leftover(s) remain: $(@($found | ForEach-Object { $_.Path }) -join '; ')."
+}
+
 # =====================================================================================================
 # 5. Repairs. Each changes the device. None is called unless its name was given to -Repair (or baked into an
 #    exported file by someone who named it at export). Every one honours -WhatIf.
@@ -918,6 +1021,97 @@ function Repair-SctDeviceProvisioningMode {
     }
 }
 
+function Remove-SctDeviceClient {
+    <#
+    .SYNOPSIS
+    Change RemoveClient: runs Microsoft's supported uninstall of the Configuration Manager client and verifies it.
+    .DESCRIPTION
+    CHANGES: runs %windir%\ccmsetup\ccmsetup.exe /uninstall, then waits (setting RemovalTimeoutMinutes) until the
+    service CcmExec no longer exists. It deletes nothing itself: what the uninstall leaves is reported by check
+    SCT.DEV.017 after this step and removed only by the separately named clean-up steps.
+    Does nothing when the client is not installed. Throws when ccmsetup.exe is missing or the service is still
+    there after the wait.
+    .NOTES
+    The only removal Microsoft documents. On a co-managed device the site can reinstall the client (automatic
+    client push, software update-based installation): see site checks SCT.CLIENT.001 and SCT.CLIENT.004 first.
+    Not yet run on a real device; how long ccmsetup.exe itself keeps running is not confirmed.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/manage-clients#BKMK_UninstalClient
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    if (-not (Test-SctDeviceClientPresent)) { return 'The client is not installed; nothing to remove.' }
+    $setup = [Environment]::ExpandEnvironmentVariables('%windir%\ccmsetup\ccmsetup.exe')
+    if (-not (Test-SctDevicePath -Path $setup)) { throw "ccmsetup.exe was not found at $setup, so the supported uninstall cannot run." }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client', 'ccmsetup.exe /uninstall')) {
+        $code = Start-SctDeviceProcess -FilePath $setup -ArgumentList '/uninstall'
+        $tries = [int]([math]::Max(1, [int]$Setting['RemovalTimeoutMinutes'] * 6))
+        for ($i = 0; $i -lt $tries; $i++) {
+            if (-not (Test-SctDeviceClientPresent)) { return "Uninstall finished (exit code $code); the client service is gone." }
+            Wait-SctDevice -Seconds 10
+        }
+        throw "ccmsetup.exe /uninstall returned exit code $code but the client service is still present after $($Setting['RemovalTimeoutMinutes']) minutes. See %windir%\ccmsetup\logs\ccmsetup.log."
+    }
+}
+
+function Remove-SctDeviceClientPart {
+    <#
+    .SYNOPSIS
+    Shared body of the three clean-up steps. Internal.
+    .DESCRIPTION
+    Refuses while the client is installed: deleting its folders, keys or certificates from under a running client
+    breaks it without removing it.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([Parameter(Mandatory = $true)][string[]] $Kind)
+    if (Test-SctDeviceClientPresent) { throw 'The client is still installed. Run RemoveClient first; clean-up steps only act on leftovers.' }
+    $done = New-Object System.Collections.Generic.List[string]
+    foreach ($item in @(Get-SctDeviceRemnantList | Where-Object { $Kind -contains $_.Kind })) {
+        if ($PSCmdlet.ShouldProcess($item.Path, 'Delete')) {
+            if ($item.Kind -eq 'Certificates') { Remove-SctDeviceItem -Path $item.Path -ChildrenOnly } else { Remove-SctDeviceItem -Path $item.Path }
+            $done.Add($item.Path)
+        }
+    }
+    if ($done.Count -gt 0) { "Deleted: $($done.ToArray() -join '; ')." }
+    elseif (-not $WhatIfPreference) { 'Nothing of this kind was left.' }
+}
+
+function Remove-SctDeviceClientFolder {
+    <#
+    .SYNOPSIS
+    Change RemoveClientFolders: deletes leftover client folders (%windir%\CCM, ccmsetup, ccmcache) and SMSCFG.ini.
+    .NOTES
+    Not documented by Microsoft. Refused while the client is installed. Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    Remove-SctDeviceClientPart -Kind 'Folders', 'Files'
+}
+
+function Remove-SctDeviceClientRegistry {
+    <#
+    .SYNOPSIS
+    Change RemoveClientRegistry: deletes leftover registry keys HKLM:\SOFTWARE\Microsoft\CCM, CCMSetup and SMS.
+    .NOTES
+    Not documented by Microsoft. Refused while the client is installed. Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    Remove-SctDeviceClientPart -Kind 'Registry'
+}
+
+function Remove-SctDeviceClientCertificate {
+    <#
+    .SYNOPSIS
+    Change RemoveClientCertificates: deletes the client's own certificates from the local machine store SMS.
+    .NOTES
+    Not documented by Microsoft. Refused while the client is installed. Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    Remove-SctDeviceClientPart -Kind 'Certificates'
+}
+
 # =====================================================================================================
 # 6. Run and export
 # =====================================================================================================
@@ -933,7 +1127,7 @@ function Get-SctDeviceCheck {
     foreach ($c in $script:SctDeviceCheckTable) {
         $r = @($script:SctDeviceRepairTable | Where-Object { $_.CheckId -eq $c.Id })
         $repair = ''
-        if ($r.Count -gt 0) { $repair = $r[0].Name }
+        if ($r.Count -gt 0) { $repair = (@($r | ForEach-Object { $_.Name }) -join ', ') }
         [pscustomobject]@{ Id = $c.Id; Command = $c.Command; Area = $c.Area; Repair = $repair }
     }
 }
@@ -947,7 +1141,7 @@ function Get-SctDeviceRepair {
     #>
     [CmdletBinding()]
     param()
-    foreach ($r in $script:SctDeviceRepairTable) { [pscustomobject]@{ Name = $r.Name; CheckId = $r.CheckId; Does = $r.Does } }
+    foreach ($r in $script:SctDeviceRepairTable) { [pscustomobject]@{ Name = $r.Name; Kind = $r.Kind; CheckId = $r.CheckId; Does = $r.Does } }
 }
 
 function Get-SctDeviceSummaryLine {
@@ -1039,13 +1233,17 @@ function Invoke-SctDeviceCheck {
         for ($i = 0; $i -lt $rows.Count; $i++) { if ($rows[$i].Id -eq $def.CheckId) { $index = $i } }
         $entry = [ordered]@{ Name = $name; CheckId = $def.CheckId; Outcome = ''; Message = ''; At = (Get-Date).ToString('s') }
         $needed = ($index -ge 0 -and ($rows[$index].Status -eq 'Fail' -or $rows[$index].Status -eq 'Warning'))
+        # A change (removal) is not gated on Fail or Warning: "the client is installed" is a fact, not a fault.
+        # The step itself decides whether it applies, and says so.
+        if ($def.Kind -eq 'Change') { $needed = $true }
+        $entry['Kind'] = $def.Kind
         $entry['Forced'] = ([bool]$Force -and -not $needed)
         if (-not $needed -and -not $Force) {
             $entry.Outcome = 'NotNeeded'; $entry.Message = 'Its check did not report a problem.'
         }
         else {
             try {
-                $out = @(& $def.Command)
+                if ($def.Kind -eq 'Change') { $out = @(& $def.Command -Setting $setting) } else { $out = @(& $def.Command) }
                 if ($WhatIfPreference) { $entry.Outcome = 'WhatIf'; $entry.Message = $def.Does }
                 elseif ($out.Count -eq 0) { $entry.Outcome = 'Declined'; $entry.Message = 'Nothing was changed.' }
                 else {
@@ -1163,7 +1361,9 @@ function Export-SctDeviceScript {
         $baked = "`$script:SctDeviceBakedSetting = ConvertFrom-Json '$text'`r`n"
     }
     $repairList = "@($(@($Repair | ForEach-Object { "'$_'" }) -join ', '))"
-    $checkIds = @($script:SctDeviceRepairTable | Where-Object { $Repair -contains $_.Name } | ForEach-Object { "'$($_.CheckId)'" })
+    $checkIds = @($script:SctDeviceRepairTable | Where-Object { $Repair -contains $_.Name -and $_.Kind -eq 'Repair' } | ForEach-Object { "'$($_.CheckId)'" })
+    $wantsRemoval = ($Repair -contains 'RemoveClient')
+    $wantsCleanup = (@($Repair | Where-Object { $_ -like 'RemoveClient?*' }).Count -gt 0)
     if ($Force -and $Repair.Count -eq 0) { throw '-Force needs at least one repair named with -Repair.' }
     $forceText = ''
     if ($Force) { $forceText = ' -Force' }
@@ -1173,8 +1373,14 @@ function Export-SctDeviceScript {
 `$rows = @(Invoke-SctDeviceCheck)
 Write-Output (Get-SctDeviceSummaryLine -Result `$rows)
 `$ids = @($($checkIds -join ', '))
-if (`$ids.Count -gt 0) { `$bad = @(`$rows | Where-Object { `$ids -contains `$_.Id -and (`$_.Status -eq 'Fail' -or `$_.Status -eq 'Warning') }) }
+`$named = $($Repair.Count)
+if (`$named -gt 0) { `$bad = @(`$rows | Where-Object { `$ids -contains `$_.Id -and (`$_.Status -eq 'Fail' -or `$_.Status -eq 'Warning') }) }
 else { `$bad = @(`$rows | Where-Object { `$_.Status -eq 'Fail' }) }
+`$left = @(`$rows | Where-Object { `$_.Id -eq 'SCT.DEV.017' })
+if (`$left.Count -gt 0 -and `$null -ne `$left[0].Data) {
+    if (`$$wantsRemoval -and `$left[0].Data.ClientInstalled) { `$bad += `$left[0] }
+    if (`$$wantsCleanup -and -not `$left[0].Data.ClientInstalled -and `$left[0].Data.RemnantCount -gt 0) { `$bad += `$left[0] }
+}
 if (`$bad.Count -gt 0 -or `$$([bool]$Force)) { exit 1 }
 exit 0
 "@

@@ -89,7 +89,15 @@ function Export-SctWordReport {
     )
     if ($PSCmdlet.ParameterSetName -eq 'File') {
         if (-not (Test-Path -LiteralPath $ResultPath)) { throw "Results file not found: $ResultPath" }
-        $Result = @(Get-Content -LiteralPath $ResultPath -Raw | ConvertFrom-Json)
+        # A results.json from the run script is one document with the rows under Results; a bare list of rows
+        # is accepted too. (Until 0.1.1 the document itself was taken for a row, which gave an empty report.)
+        $document = Get-Content -LiteralPath $ResultPath -Raw | ConvertFrom-Json
+        if ($null -ne $document -and $document -isnot [array] -and $null -ne $document.PSObject.Properties['Results']) {
+            $Result = @($document.Results)
+        }
+        else {
+            $Result = @($document)
+        }
     }
     $rows = @($Result)
     $order = 'Fail', 'Warning', 'Investigate', 'Pass', 'Info', 'Skipped'

@@ -38,7 +38,9 @@ file `src/SccmToolkit.Word/SctWordWriter.ps1`; its header names the commit it wa
 - Whenever the writer changes in either repository, the other is told, so every place that uses it gets the
   improvement (maintainer's rule, 2026-12-07).
 - What the copy changes, and nothing else: the byte order mark is removed, three characters outside ASCII are written
-  as escapes, and the compression assembly is loaded for Windows PowerShell 5.1.
+  as escapes, and the compression assembly is loaded for Windows PowerShell 5.1. Both fixes were taken into the
+  source (its commit e413719); the copy was made again from that commit on 2026-12-08 and now differs only by
+  the byte order mark.
 - Not copied: hyperlinks, the cover picture, HTML-to-Word conversion. Copy `Get-MtWordLink`, `Get-MtWordImageSize`
   and `ConvertFrom-MtWordHtml` the same way when they are needed.
 

@@ -61,7 +61,7 @@ function Invoke-Run {
     # Maester keeps Graph answers for the session; each run must start clean.
     if (Get-Command Clear-MtGraphCache -ErrorAction SilentlyContinue) { Clear-MtGraphCache }
     $rows = @(Invoke-MtTest -Path $pack)
-    if ($rows.Count -lt 31) { throw "Run '$Mode': the pack returned $($rows.Count) rows; 31 or more were expected." }
+    if ($rows.Count -lt 87) { throw "Run '$Mode': the pack returned $($rows.Count) rows; 87 or more were expected (31 Intune and Entra tests, 56 imported site tests)." }
     $errors = @($rows | Where-Object { "$($_.Result)" -eq 'Error' })
     if ($errors.Count -gt 0) { throw "Run '$Mode': $($errors.Count) test(s) ended as Error (first: $($errors[0].Id))." }
     $table = @{}

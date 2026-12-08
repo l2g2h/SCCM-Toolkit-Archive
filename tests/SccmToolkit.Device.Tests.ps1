@@ -26,10 +26,14 @@ Describe 'SccmToolkit.Device' {
             if ($ClassName -eq 'CacheConfig') { return [pscustomobject]@{ Size = 5120; Location = 'C:\Windows\ccmcache' } }
             if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ DeviceID = 'C:'; FreeSpace = 64GB } }
             if ($ClassName -eq 'Win32_NetworkAdapterConfiguration') { return [pscustomobject]@{ IPAddress = @('10.0.0.25') } }
+            if ($ClassName -eq 'Win32_OperatingSystem') { return [pscustomobject]@{ LastBootUpTime = (Get-Date).AddDays(-1) } }
+            if ($ClassName -eq 'Win32_ComputerSystem') { return [pscustomobject]@{ PartOfDomain = $true } }
         }
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
             if ($Name -eq 'ProvisioningMode') { return 'false' }
             if ($Name -eq 'CoManagementFlags') { return 8213 }
+            if ($Name -eq 'LogMaxSize') { return 4096000 }
+            if ($Name -eq 'LogMaxHistory') { return 2 }
             return $null
         }
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistrySubKey { [pscustomobject]@{ ProviderID = 'MS DM Server' } }
@@ -52,6 +56,9 @@ Describe 'SccmToolkit.Device' {
         Mock -ModuleName SccmToolkit.Device Set-SctDeviceCacheSize { $global:SctDevTestCalls += "Cache $SizeMB" }
         Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceComplianceRefresh { $global:SctDevTestCalls += 'Refresh' }
         Mock -ModuleName SccmToolkit.Device Remove-SctDeviceItem { $global:SctDevTestCalls += "Delete $Path" }
+        Mock -ModuleName SccmToolkit.Device Copy-SctDeviceItem { $global:SctDevTestCalls += "Copy $Path" }
+        Mock -ModuleName SccmToolkit.Device Set-SctDeviceClientLogSize { $global:SctDevTestCalls += "LogSize $Bytes" }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceLastUpdateScan { (Get-Date).ToUniversalTime().AddDays(-2) }
     }
     AfterAll {
         if ($global:SctDevOriginal) { & $global:SctDevModule { foreach ($k in $global:SctDevOriginal.Keys) { $script:SctDeviceDefault[$k] = $global:SctDevOriginal[$k] } } }
@@ -59,9 +66,9 @@ Describe 'SccmToolkit.Device' {
         Remove-Item -Path Function:\Set-SctDevTestSetting -ErrorAction SilentlyContinue
     }
 
-    It 'lists 19 checks, 6 repairs and 6 changes, each tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 19
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 6
+    It 'lists 23 checks, 9 repairs and 6 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 23
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 9
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 6
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
         (Test-SctDeviceClientService).Priority | Should -Be 'High'
@@ -70,7 +77,7 @@ Describe 'SccmToolkit.Device' {
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 19
+        $rows.Count | Should -Be 23
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -149,6 +156,72 @@ Describe 'SccmToolkit.Device' {
         $r = Test-SctDeviceCloudKerberosTicket
         $r.Status | Should -Be 'Info'
         $r.Summary | Should -Match 'signed-in user'
+    }
+    It 'warns when Windows has not restarted within the limit' {
+        (Test-SctDeviceLastRestart).Status | Should -Be 'Pass'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { [pscustomobject]@{ LastBootUpTime = (Get-Date).AddDays(-20) } }
+        $r = Test-SctDeviceLastRestart
+        $r.Status | Should -Be 'Warning'
+        $r.Summary | Should -Match '20 days ago \(limit 7\)'
+    }
+    It 'warns with names when Device Manager reports a problem, and leaves out nothing else' {
+        (Test-SctDeviceDriverProblem).Status | Should -Be 'Pass'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { [pscustomobject]@{ Name = 'Contoso Network Adapter'; ConfigManagerErrorCode = 28 } }
+        $r = Test-SctDeviceDriverProblem
+        $r.Status | Should -Be 'Warning'
+        $r.Summary | Should -Match 'Contoso Network Adapter \(code 28\)'
+    }
+    It 'warns on a small client log limit and sets it only when the repair is named' {
+        (Test-SctDeviceClientLogSize).Status | Should -Be 'Pass'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
+            if ($Name -eq 'LogMaxSize') { return 250000 }
+            if ($Name -eq 'LogMaxHistory') { return 1 }
+            if ($Name -eq 'ProvisioningMode') { return 'false' }
+            if ($Name -eq 'CoManagementFlags') { return 8213 }
+            return $null
+        }
+        (Test-SctDeviceClientLogSize).Status | Should -Be 'Warning'
+        $null = @(Invoke-SctDeviceCheck -NoSave)
+        $global:SctDevTestCalls -join ';' | Should -Not -Match 'LogSize'
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientLogSize -Confirm:$false)
+        $global:SctDevTestCalls -join ';' | Should -Match 'LogSize 4096000'
+    }
+    It 'warns on an old or missing update scan and investigates when the agent cannot be asked' {
+        (Test-SctDeviceUpdateScanAge).Status | Should -Be 'Pass'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceLastUpdateScan { (Get-Date).ToUniversalTime().AddDays(-45) }
+        (Test-SctDeviceUpdateScanAge).Status | Should -Be 'Warning'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceLastUpdateScan { $null }
+        (Test-SctDeviceUpdateScanAge).Status | Should -Be 'Warning'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceLastUpdateScan { throw 'Class not registered' }
+        (Test-SctDeviceUpdateScanAge).Status | Should -Be 'Investigate'
+    }
+    It 'deletes the local policy file only when named and the scan is old; the guarded form keeps a copy and refuses without a domain' {
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { "$Path" -like '*registry.pol' }
+        # A healthy scan: a named repair does nothing.
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair UpdateScanPolicyFile -Confirm:$false)
+        $global:SctDevTestCalls -join ';' | Should -Not -Match 'registry.pol'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceLastUpdateScan { (Get-Date).ToUniversalTime().AddDays(-45) }
+        # Not named: nothing.
+        $null = @(Invoke-SctDeviceCheck -NoSave)
+        $global:SctDevTestCalls -join ';' | Should -Not -Match 'registry.pol'
+        # Guarded form on a domain-joined device: copy, delete, gpupdate.
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair UpdateScanPolicyFile -Confirm:$false)
+        $calls = $global:SctDevTestCalls -join ';'
+        $calls | Should -Match 'Copy .*registry\.pol;Delete .*registry\.pol;Run /force'
+        # Guarded form without a domain: refused.
+        $global:SctDevTestCalls = @()
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim {
+            if ($ClassName -eq 'Win32_ComputerSystem') { return [pscustomobject]@{ PartOfDomain = $false } }
+            if ($ClassName -eq 'SMS_Client') { return [pscustomobject]@{ ClientVersion = '5.00.9128.1007' } }
+            if ($ClassName -eq 'Win32_OperatingSystem') { return [pscustomobject]@{ LastBootUpTime = (Get-Date).AddDays(-1) } }
+        }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair UpdateScanPolicyFile -Confirm:$false)
+        $global:SctDevTestCalls -join ';' | Should -Not -Match 'registry.pol'
+        # Classic form: any device, no copy.
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair UpdateScanPolicyFileAnyDevice -Confirm:$false)
+        $calls = $global:SctDevTestCalls -join ';'
+        $calls | Should -Match 'Delete .*registry\.pol'
+        $calls | Should -Not -Match 'Copy '
     }
     It 'fails on an expired certificate and warns on one expiring soon' {
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceCertificateList { [pscustomobject]@{ Store = $Store; Subject = 'CN=x'; Issuer = 'CN=Microsoft Intune MDM Device CA'; NotAfter = (Get-Date).AddDays(-3) } }

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://maester.dev/schemas/maester-pack-1.0.json",
+  "Id": "l2g2h.configmgr-site",
+  "Guid": "7d0b1c1e-5b0a-4a57-9a55-3f5a3f0f7c21",
+  "Name": "Configuration Manager site assessment (imported)",
+  "Description": "Shows the results of an on-premises Configuration Manager site assessment, made with the SccmToolkit module in the same repository, inside a Maester report. Reads the assessment's results file; does not connect to the site.",
+  "Version": "0.1.0",
+  "Publisher": "l2g2h",
+  "License": "MIT",
+  "RequiresMaester": ">=3.0",
+  "Code": "CMSITE",
+  "Suites": [
+    "tests"
+  ],
+  "Helpers": [
+    "helpers"
+  ],
+  "Uses": {
+    "Services": [],
+    "GraphScopes": [],
+    "TenantWrites": [],
+    "Network": [],
+    "Modules": []
+  },
+  "Settings": {
+    "ConfigMgrSite.ResultsPath": {
+      "Type": "string",
+      "Default": "",
+      "Description": "Path of the results.json written by Invoke-SccmAssessment.ps1. Empty means results.json in the folder Maester runs in."
+    }
+  },
+  "Categories": [
+    "Configuration Manager",
+    "On-premises",
+    "Co-management"
+  ]
+}

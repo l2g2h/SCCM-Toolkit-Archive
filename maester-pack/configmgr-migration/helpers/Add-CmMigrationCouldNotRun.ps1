@@ -24,6 +24,14 @@
         [Parameter(Mandatory)] $ErrorRecord,
         [string] $Hint
     )
+    # A skip is not a failure to run. Maester (and Pester) skip a test by THROWING, so a test that calls
+    # Add-MtTestResultDetail -SkippedBecause inside its try block lands here. Pass the skip on untouched;
+    # found 2026-12-08: without this, "nothing to judge" rows showed as Investigate.
+    $errorId = ''
+    if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $errorId = "$($ErrorRecord.FullyQualifiedErrorId)" }
+    if ($errorId -like 'PesterTestSkipped*' -or $errorId -like 'PesterTestInconclusive*' -or $errorId -like 'PesterTestPending*' -or $errorId -like 'MaesterTestSkipped*') {
+        throw $ErrorRecord
+    }
     $message = "$($ErrorRecord.Exception.Message)".Trim()
     $text = "This test could not run, so it says nothing about the tenant yet. Reason: $message"
     if ($message -match 'Forbidden|403|Authorization|Insufficient privileges|AccessDenied') {

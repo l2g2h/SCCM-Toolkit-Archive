@@ -80,4 +80,10 @@ jobs:
           $result | Format-List Id, Version, IsValid, Risk, Errors, Warnings, Findings
           "Tests: $(@($result.TestIds).Count)"
           if (-not $result.IsValid) { throw 'The pack is not valid.' }
-          if (@($result.TestIds).Count -lt 22) { throw 'The pack lists fewer tests than expected.' }
+          if (@($result.TestIds).Count -lt 31) { throw 'The pack lists fewer tests than expected.' }
+          # The second pack shows an imported site assessment; its tests are generated from the site module.
+          $site = Test-MtPack ./maester-pack/configmgr-site
+          $site | Format-List Id, Version, IsValid, Risk, Errors, Warnings, Findings
+          "Tests: $(@($site.TestIds).Count)"
+          if (-not $site.IsValid) { throw 'The site pack is not valid.' }
+          if (@($site.TestIds).Count -lt 56) { throw 'The site pack lists fewer tests than expected.' }

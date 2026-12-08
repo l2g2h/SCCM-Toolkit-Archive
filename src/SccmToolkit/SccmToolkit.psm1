@@ -149,11 +149,14 @@ $script:SctVerifiedTable = @{
 $script:SctPairTable = @(
     [pscustomobject]@{ Topic = 'Co-management workloads'; SiteIds = @('SCT.COMGMT.002'); PackIds = @('MP.CMMIG.2002') }
     [pscustomobject]@{ Topic = 'Devices enrolled in Intune'; SiteIds = @('SCT.COMGMT.005'); PackIds = @('MP.CMMIG.2001') }
-    [pscustomobject]@{ Topic = 'Device join state'; SiteIds = @('SCT.JOIN.001'); PackIds = @('MP.CMMIG.3001') }
+    [pscustomobject]@{ Topic = 'Device join state'; SiteIds = @('SCT.JOIN.001'); PackIds = @('MP.CMMIG.3001', 'MP.CMMIG.3005') }
     [pscustomobject]@{ Topic = 'Inactive and stale devices'; SiteIds = @('SCT.CLIENT.002'); PackIds = @('MP.CMMIG.2003') }
     [pscustomobject]@{ Topic = 'Applications and packages'; SiteIds = @('SCT.REPL.001', 'SCT.REPL.010'); PackIds = @('MP.CMMIG.4006') }
     [pscustomobject]@{ Topic = 'Software updates'; SiteIds = @('SCT.SUP.001', 'SCT.SUP.002'); PackIds = @('MP.CMMIG.4004') }
     [pscustomobject]@{ Topic = 'Operating system deployment'; SiteIds = @('SCT.REPL.003'); PackIds = @('MP.CMMIG.4010', 'MP.CMMIG.1005') }
+    [pscustomobject]@{ Topic = 'Antivirus policies'; SiteIds = @('SCT.REPL.009'); PackIds = @('MP.CMMIG.4012') }
+    [pscustomobject]@{ Topic = 'Scripts'; SiteIds = @('SCT.REPL.013'); PackIds = @('MP.CMMIG.4013') }
+    [pscustomobject]@{ Topic = 'Configuration baselines and Group Policy'; SiteIds = @('SCT.REPL.004'); PackIds = @('MP.CMMIG.4003', 'MP.CMMIG.4015') }
 )
 
 # Where to look in the Configuration Manager console to compare each check's finding (used by Get-SctCheck

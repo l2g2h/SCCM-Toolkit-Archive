@@ -17,6 +17,7 @@ named**; checks never change anything. One command writes ready-to-deploy files 
 Intune Win32 app, Configuration Manager Run Scripts or a package, or Group Policy, and another gathers the
 results of many devices into one report. Not yet run on a real device.
 
+- Reports for a customer in one folder: `.\Export-SccmReportSet.ps1 -ResultPath <results.json>` (see [docs/02-using.md](docs/02-using.md)); a Word document: [docs/13-word-export.md](docs/13-word-export.md).
 - New here: [docs/11-walkthrough.md](docs/11-walkthrough.md) (start to finish, with click paths).
 - Reference: [docs/10-device-checks.md](docs/10-device-checks.md).
 - Testing in a lab: [docs/12-lab-test-plan.md](docs/12-lab-test-plan.md).

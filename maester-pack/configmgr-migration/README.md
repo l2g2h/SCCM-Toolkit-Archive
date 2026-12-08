@@ -2,7 +2,7 @@
 
 The Microsoft 365 half of the SCCM-Toolkit assessment. The `SccmToolkit` module in this repository reads the on-premises site; this pack reads what Intune and Microsoft Entra ID see of the same devices. It is a pack for [Maester](https://github.com/maester365/maester) 3.0 or later and only reads.
 
-Status: version 0.2.0, twenty-two tests (fifteen new code, seven that run an existing Maester test). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
+Status: version 0.3.0, twenty-three tests (sixteen new code, seven that run an existing Maester test). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
 
 ## What it tests
 
@@ -12,7 +12,7 @@ One pack, one code (`CMMIG`), themes as number ranges:
 |---|---|---|
 | 1xxx | Can Windows devices enroll | Built: 1001 to 1005 |
 | 2xxx | Co-management as Intune sees it | Built: 2001 to 2004 |
-| 3xxx | Join state | Built: 3001, 3002 |
+| 3xxx | Join state | Built: 3001, 3002, 3003 |
 | 4xxx | Does Intune hold a replacement for what the site does | Built: 4001 to 4011 |
 
 | Id | Test | Result | Pairs with on-premises check |
@@ -28,6 +28,7 @@ One pack, one code (`CMMIG`), themes as number ranges:
 | MP.CMMIG.2004 | Co-managed devices have synced with Intune recently (21 days) | Pass, or Investigate with the devices | |
 | MP.CMMIG.3001 | Windows devices in Microsoft Entra ID, counted by join type | Information: always passes | SCT.JOIN.001 |
 | MP.CMMIG.3002 | Enabled Windows device objects are not stale (90 days) | Pass, or Investigate with counts | |
+| MP.CMMIG.3003 | An assigned Intune policy turns on cloud Kerberos trust for Windows Hello for Business | Pass, or Investigate when none is found or assigned (Group Policy may be doing it) | Device check SCT.DEV.019 |
 | MP.CMMIG.4001 | Devices with no compliance policy are marked not compliant | Runs Maester's MT.1054 | |
 | MP.CMMIG.4002 | A Windows compliance policy exists and is assigned | Pass or Fail | SCT.COMGMT.002 |
 | MP.CMMIG.4003 | Windows configuration profiles, counted | Information: always passes | |

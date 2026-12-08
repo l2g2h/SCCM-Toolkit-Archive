@@ -75,6 +75,7 @@ Medium: 001, 004, 005, 006, 009, 010, 017. Low: 008, 011, 013, 016. Same rule as
 management or a cutover, Medium needs cleanup or a decision, Low is a fact for planning.
 
 | SCT.DEV.018 | DNS points to this computer (Medium) | the computer's DNS name, DNS, its adapter addresses | Pass when DNS returns one of its addresses; Warning on a stale record; Investigate when the name does not resolve | |
+| SCT.DEV.019 | Cloud Kerberos trust tickets (Low) | dsregcmd /status: AzureAdPrt, CloudTgt, OnPremTgt | Info always (report only). Windows shows these lines only to a signed-in user, so a run as SYSTEM reports that they were not shown. Pairs with pack test MP.CMMIG.3003 | |
 
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.

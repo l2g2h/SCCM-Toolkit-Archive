@@ -62,14 +62,15 @@ For rows 6 to 8 and 10 the Graph properties were confirmed on Microsoft Learn on
 
 Row 7 pairs with on-premises check SCT.COMGMT.002: the site says which workloads are *switched*; Intune says which workloads each device has *actually picked up*.
 
-### C. Join state (the AD DS question) (built: MP.CMMIG.3001, 3002)
+### C. Join state (the AD DS question) (built: MP.CMMIG.3001, 3002, 3003)
 
 | # | Row | Kind | Would read |
 |---|---|---|---|
 | 11 | Windows devices by join type: Microsoft Entra joined, hybrid joined, registered | New, information | Entra devices: `trustType` |
 | 12 | Stale Windows device objects (no sign-in for N days) | New | Entra devices: `approximateLastSignInDateTime` |
+| 12a | Cloud Kerberos trust for Windows Hello for Business is turned on by an assigned policy (built 2026-12-08: 3003) | New | Settings catalog policy settings and custom profile OMA-URI rows; Investigate when none, because Group Policy is not visible to Graph |
 
-Row 11 pairs with on-premises check SCT.JOIN.001.
+Row 11 pairs with on-premises check SCT.JOIN.001. Row 12a pairs with device check SCT.DEV.019, which reads the ticket on the device (`dsregcmd /status`, `CloudTgt`).
 
 ### D. Does Intune hold a replacement for what the site does? (built: MP.CMMIG.4001 to 4011)
 

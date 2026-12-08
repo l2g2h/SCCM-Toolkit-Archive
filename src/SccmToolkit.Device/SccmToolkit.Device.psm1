@@ -15,14 +15,14 @@
 Set-StrictMode -Version 2.0
 
 # =====================================================================================================
-# 1. DEFAULTS. Change a value here, or leave this block alone and pass -SettingsPath <file.json> holding
-#    only the names you want to change.
+# 1. DEFAULTS. Every limit, path and switch is set HERE and nowhere else: there is no settings file
+#    (maintainer's decision, 2026-12-07). For another customer's values, edit a copy of this script.
 #    REPAIRS are switched on in three places only: the Repair line in this block, -Repair on the command
-#    line, or the names given at export. A settings file can NOT switch a repair on.
+#    line, or the names given at export.
 # =====================================================================================================
 $script:SctDeviceDefault = [ordered]@{
     Repair                   = @()   # repairs and changes to allow on every run, e.g. @('ClientService'). Empty = none.
-                                     # Names: see Get-SctDeviceRepair. Read from THIS block only, never from a settings file.
+                                     # Names: see Get-SctDeviceRepair.
     MinimumClientVersion     = ''    # e.g. '5.00.9128.1007'. Empty = report the version, judge nothing.
     MaxHardwareInventoryDays = 10    # warn when the last hardware inventory is older (classic client-health default)
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
@@ -39,7 +39,6 @@ $script:SctDeviceDefault = [ordered]@{
     ResultShare              = ''    # \\server\share to copy the results file to. Empty = off.
     ResultUri                = ''    # https address to post the results to as JSON. Empty = off.
 }
-$script:SctDeviceBakedSetting = $null   # filled in by Export-SctDeviceScript when settings are baked into a file
 $script:SctDeviceVersion = '0.2.0'
 
 # =====================================================================================================
@@ -312,34 +311,16 @@ function Read-SctDeviceChoice {
 function Get-SctDeviceSetting {
     <#
     .SYNOPSIS
-    Returns the settings in force: the defaults at the top of this file, then settings baked in at export, then a JSON file.
+    Returns the settings in force: a copy of the DEFAULTS block at the top of this file.
     .DESCRIPTION
-    Unknown names in the file are ignored with a warning. A name that looks like an attempt to switch a repair on
-    (Repair, Repairs, Fix) is refused with a warning: repairs are named on the command line only.
-    .PARAMETER SettingsPath
-    Optional JSON file holding any of the names in the defaults block.
+    There is no settings file. The copy is a plain hashtable so a check can be handed other values in a test.
     #>
     [CmdletBinding()]
-    param([string] $SettingsPath)
+    param()
     $setting = @{}
     foreach ($k in $script:SctDeviceDefault.Keys) { $setting[$k] = $script:SctDeviceDefault[$k] }
-    $layers = @()
-    if ($null -ne $script:SctDeviceBakedSetting) { $layers += , $script:SctDeviceBakedSetting }
-    if ($SettingsPath) {
-        if (-not (Test-Path -LiteralPath $SettingsPath)) { throw "Settings file not found: $SettingsPath" }
-        $layers += , (Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json)
-    }
-    foreach ($layer in $layers) {
-        foreach ($p in @($layer.PSObject.Properties)) {
-            if ($p.Name -match '^(Repair|Repairs|Fix)$') {
-                Write-Warning "Setting '$($p.Name)' ignored: a settings file cannot switch repairs on. Name them with -Repair or in the Repair line at the top of the script."
-            }
-            elseif ($setting.ContainsKey($p.Name)) { $setting[$p.Name] = $p.Value }
-            else { Write-Warning "Setting '$($p.Name)' is not known and was ignored." }
-        }
-    }
     $setting['SkipCheck'] = @($setting['SkipCheck'])
-    $setting['Repair'] = @($script:SctDeviceDefault['Repair'])
+    $setting['Repair'] = @($setting['Repair'])
     if (-not $setting['LocalPath']) {
         $root = $env:ProgramData
         if (-not $root) { $root = [IO.Path]::GetTempPath() }
@@ -1416,7 +1397,7 @@ function Invoke-SctDeviceCheck {
     .DESCRIPTION
     With no repair named, this command changes nothing on the device except its own results folder. A repair is
     named with -Repair, or in the Repair line of the DEFAULTS block at the top of the script; the two lists are added
-    together. A settings file cannot name one.
+    together.
 
     A repair runs when both are true: its name is in -Repair, and its check reported Fail or Warning. After a
     repair the check is run again and the new row replaces the old one. -WhatIf shows what each named repair
@@ -1433,8 +1414,6 @@ function Invoke-SctDeviceCheck {
     Names of repairs to allow, from Get-SctDeviceRepair. Default: none.
     .PARAMETER Force
     Run every named repair even when its check did not report a problem. Does nothing without -Repair.
-    .PARAMETER SettingsPath
-    JSON file that overrides defaults. It cannot switch repairs on.
     .PARAMETER NoSave
     Do not write results.json, the log, the share copy or the web post.
     .EXAMPLE
@@ -1447,10 +1426,10 @@ function Invoke-SctDeviceCheck {
     Run elevated: several reads and every repair need administrator rights. Not yet run on a real device.
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
-    param([string[]] $Repair = @(), [switch] $Force, [string] $SettingsPath, [switch] $NoSave)
+    param([string[]] $Repair = @(), [switch] $Force, [switch] $NoSave)
     $known = @($script:SctDeviceRepairTable | ForEach-Object { $_.Name })
     foreach ($r in $Repair) { if ($known -notcontains $r) { throw "Unknown repair '$r'. Known repairs: $($known -join ', ')." } }
-    $setting = Get-SctDeviceSetting -SettingsPath $SettingsPath
+    $setting = Get-SctDeviceSetting
     # Repairs listed in the DEFAULTS block at the top of the script count as named, the same as -Repair.
     foreach ($r in @($setting['Repair'])) {
         if ($known -notcontains $r) { throw "Unknown repair '$r' in the Repair line at the top of the script. Known repairs: $($known -join ', ')." }
@@ -1535,7 +1514,8 @@ function Export-SctDeviceScript {
     Writes ready-to-deploy files for one delivery route, holding ONLY the repairs you name.
     .DESCRIPTION
     The files are self-contained copies of this module with a short ending that runs the checks. Repairs named
-    with -Repair are written into the file; a file exported without -Repair can only check.
+    with -Repair are written into the file; a file exported without -Repair can only check. The limits and paths in
+    the files are the ones in the DEFAULTS block of this module at the moment of export: set them there first.
 
     Targets:
       IntuneRemediation   Detect-SccmToolkitDevice.ps1 and, when repairs are named, Remediate-SccmToolkitDevice.ps1.
@@ -1556,8 +1536,6 @@ function Export-SctDeviceScript {
     problem. For IntuneRemediation the detect file then always exits 1, so Intune always runs the repair file.
     .PARAMETER OutputPath
     Folder to write to. A subfolder named after the target is created in it.
-    .PARAMETER SettingsPath
-    JSON settings to bake into the files (limits, SkipCheck, ResultShare, ResultUri).
     .EXAMPLE
     Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -OutputPath .\out
     .NOTES
@@ -1573,8 +1551,7 @@ function Export-SctDeviceScript {
         [string] $Target,
         [string[]] $Repair = @(),
         [switch] $Force,
-        [Parameter(Mandatory = $true)][string] $OutputPath,
-        [string] $SettingsPath
+        [Parameter(Mandatory = $true)][string] $OutputPath
     )
     $targets = @($script:SctDeviceTargetTable | ForEach-Object { $_.Name })
     if (-not $Target) {
@@ -1594,11 +1571,6 @@ function Export-SctDeviceScript {
     $body = Get-Content -LiteralPath $source -Raw
     $cut = $body.LastIndexOf('# ===== MODULE ENDING')
     if ($cut -gt 0) { $body = $body.Substring(0, $cut) }
-    $baked = ''
-    if ($SettingsPath) {
-        $text = (Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 4 -Compress) -replace "'", "''"
-        $baked = "`$script:SctDeviceBakedSetting = ConvertFrom-Json '$text'`r`n"
-    }
     $repairList = "@($(@($Repair | ForEach-Object { "'$_'" }) -join ', '))"
     $checkIds = @($script:SctDeviceRepairTable | Where-Object { $Repair -contains $_.Name -and $_.Kind -eq 'Repair' } | ForEach-Object { "'$($_.CheckId)'" })
     $wantsRemoval = ($Repair -contains 'RemoveClient')
@@ -1645,20 +1617,20 @@ exit 0
     $command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File SccmToolkit-Device.ps1'
     switch ($Target) {
         'IntuneRemediation' {
-            & $save 'Detect-SccmToolkitDevice.ps1' ($stamp + $body + $baked + $detect)
-            if ($Repair.Count -gt 0) { & $save 'Remediate-SccmToolkitDevice.ps1' ($stamp + $body + $baked + $run) }
+            & $save 'Detect-SccmToolkitDevice.ps1' ($stamp + $body + $detect)
+            if ($Repair.Count -gt 0) { & $save 'Remediate-SccmToolkitDevice.ps1' ($stamp + $body + $run) }
             & $save 'README.txt' "Intune admin center > Devices > Manage devices > Scripts and remediations > Create script package.`r`nDetection script file: Detect-SccmToolkitDevice.ps1`r`nRemediation script file: Remediate-SccmToolkitDevice.ps1 (present only when repairs were named at export)`r`nRun this script using the logged-on credentials: No`r`nRun script in 64-bit PowerShell: Yes`r`n"
         }
         'ConfigMgrRunScript' {
-            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $baked + $run)
+            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $run)
             & $save 'README.txt' "Configuration Manager console > Software Library > Scripts > Create Script > import SccmToolkit-Device.ps1.`r`nThe script must be approved before it can run (Software Library > Scripts > Approve/Deny).`r`nRun it from Assets and Compliance > Device Collections > right-click a collection > Run Script.`r`n"
         }
         'GroupPolicy' {
-            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $baked + $run)
+            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $run)
             & $save 'README.txt' "Copy SccmToolkit-Device.ps1 to a share that computer accounts can read.`r`nStartup script: Group Policy Management > edit the policy > Computer Configuration > Policies > Windows Settings > Scripts > Startup > PowerShell Scripts.`r`nOr a scheduled task: Computer Configuration > Preferences > Control Panel Settings > Scheduled Tasks, run as SYSTEM:`r`n$command`r`n"
         }
         default {
-            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $baked + $run)
+            & $save 'SccmToolkit-Device.ps1' ($stamp + $body + $run)
             & $save 'Install.cmd' "@echo off`r`n$command`r`nexit /b %ERRORLEVEL%`r`n"
             & $save 'README.txt' "Install command: Install.cmd`r`nRuns as: System`r`nDetection rule: file exists, %ProgramData%\SccmToolkit\Device\results.json`r`nIntune Win32 app: wrap this folder with the Microsoft Win32 Content Prep Tool first.`r`nConfiguration Manager: use this folder as the content source of a package or an application.`r`n"
         }

@@ -5,7 +5,7 @@ Thank you for helping. This project is meant to be built with the community.
 ## The three rules that are not negotiable
 
 1. **Nothing real.** No customer, company, person, tenant, server, domain or account name anywhere: not in code, tests, comments, commit messages, branch names, issues or pull requests. Use Contoso and Fabrikam. Never attach real assessment output; replace names first.
-2. **Read-only by default.** The site module (`src/SccmToolkit`) only reads; nothing that changes a site goes into it. In the device module (`src/SccmToolkit.Device`) checks only read, and a repair or change runs only when it is named, honours `-WhatIf`, and can never be switched on by a settings file.
+2. **Read-only by default.** The site module (`src/SccmToolkit`) only reads; nothing that changes a site goes into it. In the device module (`src/SccmToolkit.Device`) checks only read, and a repair or change runs only when it is named, and honours `-WhatIf`. Settings live only in the block at the top of the script; there is no settings file.
 3. **Only code you may give.** Contributions are accepted under the MIT licence of this repository. Do not paste code from a project with no licence or a share-alike licence (GPL, LGPL, AGPL); re-implement the idea. If you copy from an MIT-compatible source, keep its notice and record it in [docs/06-sources-and-licences.md](docs/06-sources-and-licences.md). If you wrote it at work, make sure you are allowed to contribute it.
 
 ## How

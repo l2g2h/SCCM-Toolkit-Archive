@@ -10,6 +10,9 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 ## Device module 0.2.0 (unreleased, not yet run on a real device)
 
+- **Removed, maintainer's decision 2026-12-07**: the optional JSON settings file (`-SettingsPath` on the run and
+  export commands). Every limit and path is set in the DEFAULTS block at the top of the script; exported files
+  carry that block as it is at export.
 - `SCT.DEV.015` now warns on a partial scan source configuration and on a missing primary switch (Microsoft's two
   documented pitfalls). New pages: `docs/14-update-scan-source.md`, `docs/15-engagement-checklist.md`. Issue and
   pull request templates; CONTRIBUTING covers the device and Word modules.

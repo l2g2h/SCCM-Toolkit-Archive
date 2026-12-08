@@ -10,6 +10,9 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 ## Device module 0.2.0 (unreleased, not yet run on a real device)
 
+- `SCT.DEV.015` now warns on a partial scan source configuration and on a missing primary switch (Microsoft's two
+  documented pitfalls). New pages: `docs/14-update-scan-source.md`, `docs/15-engagement-checklist.md`. Issue and
+  pull request templates; CONTRIBUTING covers the device and Word modules.
 - From the classic client-health list: check `SCT.DEV.018` (DNS points to this computer), the cache size verdict
   and repair `ClientCacheSize` (setting `ClientCacheSizeMB`), and the change `RefreshComplianceState`. 18 checks.
 - `ReinstallClient` (only when named): runs `ccmsetup.exe` when the client is missing, its service is not running,

@@ -139,9 +139,18 @@ Describe 'SccmToolkit.Device' {
             if ($Name -eq 'WUServer') { return 'http://wsus01.contoso.com:8530' }
             if ($Name -eq 'UseWUServer') { return 1 }
             if ($Name -like 'SetPolicyDriven*') { return 1 }
+            if ($Name -eq 'UseUpdateClassPolicySource') { return 1 }
             $null
         }
         (Test-SctDeviceUpdateSource).Status | Should -Be 'Warning'
+    }
+    It 'warns on a partial scan source configuration and on a missing primary switch' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -eq 'SetPolicyDrivenUpdateSourceForFeatureUpdates') { return 0 }; $null }
+        (Test-SctDeviceUpdateSource).Summary | Should -Match 'Only 1 of the 4'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -like 'SetPolicyDriven*') { return 0 }; $null }
+        (Test-SctDeviceUpdateSource).Summary | Should -Match 'primary switch'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -like 'SetPolicyDriven*') { return 0 }; if ($Name -eq 'UseUpdateClassPolicySource') { return 1 }; $null }
+        (Test-SctDeviceUpdateSource).Status | Should -Be 'Info'
     }
     It 'turns a check that throws into Investigate' {
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { throw 'Invalid namespace' }

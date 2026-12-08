@@ -875,8 +875,10 @@ function Test-SctDeviceUpdateSource {
     .DESCRIPTION
     READS: registry HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate: WUServer, AU\UseWUServer,
     AU\UseUpdateClassPolicySource and the four SetPolicyDrivenUpdateSourceFor* values.
-    DECIDES: Warning when the device is pointed at a WSUS server (UseWUServer = 1 with a server address) and no
-    update class is switched to Windows Update: such a device keeps asking a server that may be going away.
+    DECIDES: Warning when only some of the four update classes are set (Microsoft: a partial configuration is not
+    supported); Warning when all four are set but the primary switch AU\UseUpdateClassPolicySource is not 1 (Windows
+    then ignores them); Warning when the device is pointed at a WSUS server (UseWUServer = 1 with a server address)
+    and no update class is switched to Windows Update: such a device keeps asking a server that may be going away.
     Info otherwise, with the values.
     WHY: Microsoft states that from 2503 with the hotfix rollup, and 2509, the client no longer sets or removes
     these values; whoever removes the client owns them.
@@ -895,13 +897,23 @@ function Test-SctDeviceUpdateSource {
     $classPolicy = Get-SctDeviceRegistryValue -Path "$root\AU" -Name 'UseUpdateClassPolicySource'
     $classes = [ordered]@{}
     $toWu = 0
+    $set = 0
     foreach ($n in 'SetPolicyDrivenUpdateSourceForFeatureUpdates', 'SetPolicyDrivenUpdateSourceForQualityUpdates', 'SetPolicyDrivenUpdateSourceForDriverUpdates', 'SetPolicyDrivenUpdateSourceForOtherUpdates') {
         $v = Get-SctDeviceRegistryValue -Path $root -Name $n
         $classes[$n] = $v
+        if ($null -ne $v) { $set++ }
         if ($null -ne $v -and [int]$v -eq 0) { $toWu++ }
     }
-    $data = [pscustomobject]@{ WsusServer = $server; UseWsus = $use; UseUpdateClassPolicySource = $classPolicy; UpdateClassSource = [pscustomobject]$classes; ClassesFromWindowsUpdate = $toWu }
+    $data = [pscustomobject]@{ WsusServer = $server; UseWsus = $use; UseUpdateClassPolicySource = $classPolicy; UpdateClassSource = [pscustomobject]$classes; ClassesFromWindowsUpdate = $toWu; ClassesSet = $set }
     $wsus = ($null -ne $use -and [int]$use -eq 1 -and $server)
+    # Microsoft: configure all four update classes or none, and the per-class values only count when the
+    # primary switch AU\UseUpdateClassPolicySource is 1.
+    if ($set -gt 0 -and $set -lt 4) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Only $set of the 4 update classes have a scan source set. Windows Update does not support a partial configuration."
+    }
+    if ($set -eq 4 -and ($null -eq $classPolicy -or [int]$classPolicy -ne 1)) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary 'All four update classes have a scan source set, but the primary switch (AU\UseUpdateClassPolicySource) is not 1, so Windows ignores them.'
+    }
     if ($wsus -and $toWu -eq 0) {
         return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary 'Every update class is pointed at a WSUS server. These values stay behind when the client is removed.'
     }

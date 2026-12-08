@@ -156,6 +156,39 @@ Describe 'SccmToolkit.Device' {
         $null = @(Invoke-SctDeviceCheck -NoSave -Repair ProvisioningMode -WhatIf)
         @($global:SctDevTestCalls).Count | Should -Be 0
     }
+    It 'runs a named repair on a healthy device only with -Force, and nothing with -Force alone' {
+        $null = @(Invoke-SctDeviceCheck -NoSave -Force -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair HardwareInventory -Force -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Method TriggerSchedule'
+    }
+    It 'keeps exported files under the 200 KB limit of Intune platform scripts' {
+        $out = Join-Path ([IO.Path]::GetTempPath()) ("sctexp" + [guid]::NewGuid().ToString('N'))
+        $files = @(Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService, WmiRepository, DependentService, HardwareInventory, ProvisioningMode -Force -OutputPath $out)
+        foreach ($f in @($files | Where-Object { $_ -match '\.ps1$' })) { ((Get-Item -LiteralPath $f).Length -lt 200KB) | Should -Be $true }
+        (Get-Content -LiteralPath (@($files | Where-Object { $_ -match 'Remediate' })[0]) -Raw) | Should -Match '(?m)^\$rows = @\(Invoke-SctDeviceCheck -Repair @\(.+\) -Force '
+        { Export-SctDeviceScript -Target GroupPolicy -Force -OutputPath $out } | Should -Throw
+        Remove-Item -LiteralPath $out -Recurse -Force
+    }
+    It 'gathers a folder of device results into one page and one CSV' {
+        $in = Join-Path ([IO.Path]::GetTempPath()) ("sctin" + [guid]::NewGuid().ToString('N'))
+        $out = Join-Path ([IO.Path]::GetTempPath()) ("sctout" + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $in
+        foreach ($n in 'PC001', 'PC002') {
+            [pscustomobject]@{ Tool = 'SccmToolkit.Device'; Version = '0.1.0'; ComputerName = $n; RanAt = '2026-12-07T10:00:00'
+                Results = @([pscustomobject]@{ Id = 'SCT.DEV.002'; Name = 'Client service'; Status = 'Fail'; Summary = 'Stopped <b>' }, [pscustomobject]@{ Id = 'SCT.DEV.009'; Name = 'Restart'; Status = 'Pass'; Summary = 'ok' })
+                Repairs = @([pscustomobject]@{ Name = 'ClientService'; Outcome = 'Ran'; Message = 'done' }) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $in "$n.json")
+        }
+        Set-Content -LiteralPath (Join-Path $in 'other.json') -Value '{"a":1}'
+        $r = Export-SctDeviceReport -Path $in -OutputPath $out
+        $r.Devices | Should -Be 2
+        $r.Unread | Should -Be 1
+        $page = Get-Content -LiteralPath $r.Html -Raw
+        $page | Should -Match 'PC002'
+        $page | Should -Match 'Stopped &lt;b&gt;'
+        @(Import-Csv -LiteralPath $r.Csv).Count | Should -Be 4
+        Remove-Item -LiteralPath $in, $out -Recurse -Force
+    }
     It 'refuses an unknown repair name' {
         { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw
     }

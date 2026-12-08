@@ -11,6 +11,10 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - `Export-SctDeviceScript` writes self-contained files for Intune Remediations, an Intune Win32 app, Configuration
   Manager Run Scripts, a Configuration Manager package, or Group Policy, holding only the repairs named.
 - Results: local `results.json` and `device.log`; optional file share copy and https post, both off by default.
+- `-Force` (run and export): the repairs that were named run on every device, not only where the check found the
+  problem. `-Force` without `-Repair` runs nothing.
+- `Export-SctDeviceReport`: one HTML page and one CSV from a folder or share of device results files.
+- Exported files are kept under Intune's 200 KB limit for platform scripts by a test.
 - Documentation: `docs/10-device-checks.md`. Tests: `tests/SccmToolkit.Device.Tests.ps1`.
 
 ## 0.13.0 (2026-12-07)

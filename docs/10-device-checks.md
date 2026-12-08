@@ -20,6 +20,17 @@ The second condition only ever stops a repair; it never starts one. A repair tha
 whatever the checks find. Naming a repair on a device that does not have that problem does nothing and is
 recorded as `NotNeeded`.
 
+`-Force` removes the second condition for the repairs you named: they run on every device, problem or not.
+`-Force` alone, with no `-Repair`, runs nothing.
+
+| You run | Device has the problem | What happens |
+|---|---|---|
+| no `-Repair` | yes or no | nothing is changed |
+| `-Repair ClientService` | yes | that repair runs |
+| `-Repair ClientService` | no | nothing is changed; recorded as `NotNeeded` |
+| `-Repair ClientService -Force` | no | that repair runs anyway; recorded with `Forced` |
+| `-Force` | yes or no | nothing is changed |
+
 A settings file cannot switch a repair on. A name such as `Repair` or `Fix` in a settings file is refused with a
 warning. `-WhatIf` shows what each named repair would do and changes nothing.
 
@@ -33,6 +44,7 @@ Invoke-SctDeviceCheck | Format-Table Id, Status, Summary -Wrap      # checks onl
 Get-SctDeviceRepair | Format-Table -Wrap                             # what repairs exist
 Invoke-SctDeviceCheck -Repair ClientService, ProvisioningMode -WhatIf
 Invoke-SctDeviceCheck -Repair ClientService
+Invoke-SctDeviceCheck -Repair HardwareInventory -Force               # run it even where the check is content
 ```
 
 ## Checks
@@ -91,7 +103,17 @@ edit that block, or leave it alone and pass `-SettingsPath file.json` holding on
 
 Always: `results.json` (tool, version, computer name, time, result rows, repair records) and `device.log` in
 LocalPath. Optional, each off until filled in: a copy to a file share, and an https post of the same JSON. A failed
-copy or post is written to the log and never fails the run. A receiving service for the post is not built yet.
+copy or post is written to the log and never fails the run. A receiving service for the post is not built.
+
+### One report from many devices
+
+```powershell
+Export-SctDeviceReport -Path \server\share\SccmToolkit -OutputPath .\Output\devices
+```
+
+Reads every results file in the folder and writes `devices.html` (a line per device, a count per check, every
+Fail, Warning and Investigate row, the repairs that ran) and `devices.csv` (a line per device and check). Files
+it cannot use are listed at the end of the page.
 
 Results hold the computer name, the site code, a management point name and possibly a WSUS address. Keep them out
 of public places.
@@ -103,7 +125,11 @@ Export-SctDeviceScript -Target IntuneRemediation -Repair ClientService -OutputPa
 Export-SctDeviceScript -OutputPath .\out          # asks where the files will be used
 ```
 
-The files are self-contained copies of the module (about 68 KB) with a short ending. Only the repairs named at
+The files are self-contained copies of the module (about 80 KB) with a short ending. Intune platform scripts
+must be under 200 KB (https://learn.microsoft.com/intune/device-management/tools/run-powershell-scripts-windows);
+a unit test keeps the exported files under that. Microsoft's Remediations page states no size limit.
+Add `-Force` at export to write the named repairs so they run on every device the file reaches; the Intune
+detect file then always exits 1. Only the repairs named at
 export are written into them.
 
 | Target | Files | Where they go |
@@ -146,7 +172,7 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 | Detect file exit 1 rule | as written above |
 | Log format | plain text lines, not the CMTrace format |
 | Co-management bits 8, 32, 64, 128 | commonly published values; only 2, 4 and 16 confirmed on Microsoft Learn |
-| Size limits of Intune and Run Scripts files | not looked up yet |
+| Size limit of Run Scripts and Remediations files | Intune platform scripts: 200 KB (kept by a test); the other two: no limit found on Microsoft Learn |
 
 ## Sources and licence note
 

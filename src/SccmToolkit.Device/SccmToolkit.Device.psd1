@@ -10,6 +10,7 @@
     FunctionsToExport    = @(
         'Invoke-SctDeviceCheck'
         'Export-SctDeviceScript'
+        'Export-SctDeviceReport'
         'Get-SctDeviceCheck'
         'Get-SctDeviceRepair'
         'Get-SctDeviceSummaryLine'

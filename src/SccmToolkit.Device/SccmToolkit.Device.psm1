@@ -996,12 +996,17 @@ function Invoke-SctDeviceCheck {
     repair the check is run again and the new row replaces the old one. -WhatIf shows what each named repair
     would do and changes nothing.
 
+    -Force removes the second condition: every repair named in -Repair runs, whether or not its check reported a
+    problem. -Force alone, with no -Repair, runs nothing: a repair still has to be named.
+
     Results: results.json and device.log in the local folder (setting LocalPath). When setting ResultShare is
     filled the results file is also copied there as <computer name>.json. When setting ResultUri is filled the
     same JSON is posted to that https address. Both are off until filled in; a failure to copy or post is logged
     and never fails the run.
     .PARAMETER Repair
     Names of repairs to allow, from Get-SctDeviceRepair. Default: none.
+    .PARAMETER Force
+    Run every named repair even when its check did not report a problem. Does nothing without -Repair.
     .PARAMETER SettingsPath
     JSON file that overrides defaults. It cannot switch repairs on.
     .PARAMETER NoSave
@@ -1010,11 +1015,13 @@ function Invoke-SctDeviceCheck {
     Invoke-SctDeviceCheck | Format-Table Id, Status, Summary -Wrap
     .EXAMPLE
     Invoke-SctDeviceCheck -Repair ClientService, ProvisioningMode -WhatIf
+    .EXAMPLE
+    Invoke-SctDeviceCheck -Repair HardwareInventory -Force
     .NOTES
     Run elevated: several reads and every repair need administrator rights. Not yet run on a real device.
     #>
     [CmdletBinding(SupportsShouldProcess = $true)]
-    param([string[]] $Repair = @(), [string] $SettingsPath, [switch] $NoSave)
+    param([string[]] $Repair = @(), [switch] $Force, [string] $SettingsPath, [switch] $NoSave)
     $known = @($script:SctDeviceRepairTable | ForEach-Object { $_.Name })
     foreach ($r in $Repair) { if ($known -notcontains $r) { throw "Unknown repair '$r'. Known repairs: $($known -join ', ')." } }
     $setting = Get-SctDeviceSetting -SettingsPath $SettingsPath
@@ -1031,7 +1038,9 @@ function Invoke-SctDeviceCheck {
         $index = -1
         for ($i = 0; $i -lt $rows.Count; $i++) { if ($rows[$i].Id -eq $def.CheckId) { $index = $i } }
         $entry = [ordered]@{ Name = $name; CheckId = $def.CheckId; Outcome = ''; Message = ''; At = (Get-Date).ToString('s') }
-        if ($index -lt 0 -or ($rows[$index].Status -ne 'Fail' -and $rows[$index].Status -ne 'Warning')) {
+        $needed = ($index -ge 0 -and ($rows[$index].Status -eq 'Fail' -or $rows[$index].Status -eq 'Warning'))
+        $entry['Forced'] = ([bool]$Force -and -not $needed)
+        if (-not $needed -and -not $Force) {
             $entry.Outcome = 'NotNeeded'; $entry.Message = 'Its check did not report a problem.'
         }
         else {
@@ -1042,7 +1051,7 @@ function Invoke-SctDeviceCheck {
                 else {
                     $entry.Outcome = 'Ran'; $entry.Message = ($out -join ' ')
                     $check = @($script:SctDeviceCheckTable | Where-Object { $_.Id -eq $def.CheckId })[0]
-                    try { $rows[$index] = (& $check.Command -Setting $setting) } catch { Write-Verbose "Re-check failed: $($_.Exception.Message)" }
+                    if ($index -ge 0) { try { $rows[$index] = (& $check.Command -Setting $setting) } catch { Write-Verbose "Re-check failed: $($_.Exception.Message)" } }
                 }
             }
             catch { $entry.Outcome = 'Failed'; $entry.Message = $_.Exception.Message }
@@ -1105,6 +1114,9 @@ function Export-SctDeviceScript {
     IntuneRemediation, IntuneWin32, ConfigMgrRunScript, ConfigMgrPackage or GroupPolicy.
     .PARAMETER Repair
     Repairs to write into the files, from Get-SctDeviceRepair. Default: none.
+    .PARAMETER Force
+    Write the named repairs so that they run on every device the file reaches, not only where the check found the
+    problem. For IntuneRemediation the detect file then always exits 1, so Intune always runs the repair file.
     .PARAMETER OutputPath
     Folder to write to. A subfolder named after the target is created in it.
     .PARAMETER SettingsPath
@@ -1123,6 +1135,7 @@ function Export-SctDeviceScript {
     param(
         [string] $Target,
         [string[]] $Repair = @(),
+        [switch] $Force,
         [Parameter(Mandatory = $true)][string] $OutputPath,
         [string] $SettingsPath
     )
@@ -1151,7 +1164,10 @@ function Export-SctDeviceScript {
     }
     $repairList = "@($(@($Repair | ForEach-Object { "'$_'" }) -join ', '))"
     $checkIds = @($script:SctDeviceRepairTable | Where-Object { $Repair -contains $_.Name } | ForEach-Object { "'$($_.CheckId)'" })
-    $stamp = "# Written by Export-SctDeviceScript $($script:SctDeviceVersion) for $Target. Repairs in this file: $(if ($Repair.Count) { $Repair -join ', ' } else { 'none' }).`r`n"
+    if ($Force -and $Repair.Count -eq 0) { throw '-Force needs at least one repair named with -Repair.' }
+    $forceText = ''
+    if ($Force) { $forceText = ' -Force' }
+    $stamp = "# Written by Export-SctDeviceScript $($script:SctDeviceVersion) for $Target. Repairs in this file: $(if ($Repair.Count) { $Repair -join ', ' } else { 'none' })$(if ($Force) { ' (forced: run on every device)' }).`r`n"
 
     $detect = @"
 `$rows = @(Invoke-SctDeviceCheck)
@@ -1159,11 +1175,11 @@ Write-Output (Get-SctDeviceSummaryLine -Result `$rows)
 `$ids = @($($checkIds -join ', '))
 if (`$ids.Count -gt 0) { `$bad = @(`$rows | Where-Object { `$ids -contains `$_.Id -and (`$_.Status -eq 'Fail' -or `$_.Status -eq 'Warning') }) }
 else { `$bad = @(`$rows | Where-Object { `$_.Status -eq 'Fail' }) }
-if (`$bad.Count -gt 0) { exit 1 }
+if (`$bad.Count -gt 0 -or `$$([bool]$Force)) { exit 1 }
 exit 0
 "@
     $run = @"
-`$rows = @(Invoke-SctDeviceCheck -Repair $repairList -Confirm:`$false)
+`$rows = @(Invoke-SctDeviceCheck -Repair $repairList$forceText -Confirm:`$false)
 Write-Output (Get-SctDeviceSummaryLine -Result `$rows)
 exit 0
 "@
@@ -1200,6 +1216,97 @@ exit 0
     }
     $written.ToArray()
 }
+
+function Export-SctDeviceReport {
+    <#
+    .SYNOPSIS
+    Gathers the results files of many devices from a folder or share into one HTML page and one CSV file.
+    .DESCRIPTION
+    This is the receiving end that needs no service: devices copy their results to a share (setting ResultShare),
+    and this command, run by a person, turns the folder into a report.
+
+    READS: every *.json file in -Path (not subfolders) that holds a "Results" list written by Invoke-SctDeviceCheck.
+    WRITES: devices.html (a summary per device, a count per check, every Fail, Warning and Investigate row, and the
+    repairs that ran) and devices.csv (one line per device and check). Files that cannot be read are listed, not fatal.
+    .PARAMETER Path
+    Folder or share that holds the devices' results files.
+    .PARAMETER OutputPath
+    Folder to write devices.html and devices.csv to. Created when missing.
+    .PARAMETER Title
+    Heading of the page.
+    .EXAMPLE
+    Export-SctDeviceReport -Path \\server\share\SccmToolkit -OutputPath .\Output\devices
+    .NOTES
+    The report holds computer names and what the results hold: keep it out of public places.
+    Not yet run on results from real devices.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $Path,
+        [Parameter(Mandatory = $true)][string] $OutputPath,
+        [string] $Title = 'Device results'
+    )
+    if (-not (Test-Path -LiteralPath $Path)) { throw "Folder not found: $Path" }
+    $enc = { param($s) [System.Net.WebUtility]::HtmlEncode("$s") }
+    $devices = New-Object System.Collections.Generic.List[object]
+    $unread = New-Object System.Collections.Generic.List[string]
+    foreach ($file in @(Get-ChildItem -LiteralPath $Path -Filter '*.json' -File | Sort-Object Name)) {
+        try {
+            $doc = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            if ($null -eq $doc -or $null -eq $doc.PSObject.Properties['Results']) { $unread.Add("$($file.Name): not a device results file"); continue }
+            $repairs = @()
+            if ($null -ne $doc.PSObject.Properties['Repairs']) { $repairs = @($doc.Repairs) }
+            $devices.Add([pscustomobject]@{ ComputerName = "$($doc.ComputerName)"; RanAt = "$($doc.RanAt)"; Version = "$($doc.Version)"; Results = @($doc.Results); Repairs = $repairs })
+        }
+        catch { $unread.Add("$($file.Name): $($_.Exception.Message)") }
+    }
+    $all = $devices.ToArray()
+    $words = 'Fail', 'Warning', 'Investigate', 'Pass', 'Info', 'Skipped'
+    $csv = New-Object System.Collections.Generic.List[object]
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append("<!DOCTYPE html><html><head><meta charset=`"utf-8`"><title>$(& $enc $Title)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:24px;color:#222}table{border-collapse:collapse;margin:8px 0 24px}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top;font-size:13px}th{background:#f0f0f0}.Fail{background:#f8d0d0}.Warning{background:#fbe9b8}.Investigate{background:#dde6f7}</style></head><body>")
+    [void]$sb.Append("<h1>$(& $enc $Title)</h1><p>$($all.Count) device(s). Written $((Get-Date).ToString('s')).</p>")
+    [void]$sb.Append('<h2>Devices</h2><table><tr><th>Computer</th><th>Ran at</th><th>Tool version</th>')
+    foreach ($w in $words) { [void]$sb.Append("<th>$w</th>") }
+    [void]$sb.Append('<th>Fail and Warning</th></tr>')
+    foreach ($d in $all) {
+        [void]$sb.Append("<tr><td>$(& $enc $d.ComputerName)</td><td>$(& $enc $d.RanAt)</td><td>$(& $enc $d.Version)</td>")
+        foreach ($w in $words) { [void]$sb.Append("<td>$(@($d.Results | Where-Object { $_.Status -eq $w }).Count)</td>") }
+        $bad = @($d.Results | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' } | ForEach-Object { $_.Id })
+        [void]$sb.Append("<td>$(& $enc ($bad -join ', '))</td></tr>")
+        foreach ($r in $d.Results) { $csv.Add([pscustomobject]@{ ComputerName = $d.ComputerName; RanAt = $d.RanAt; Id = $r.Id; Name = $r.Name; Status = $r.Status; Summary = $r.Summary }) }
+    }
+    [void]$sb.Append('</table><h2>Checks</h2><table><tr><th>Id</th><th>Check</th>')
+    foreach ($w in $words) { [void]$sb.Append("<th>$w</th>") }
+    [void]$sb.Append('</tr>')
+    $rows = $csv.ToArray()
+    foreach ($id in @($rows | ForEach-Object { $_.Id } | Sort-Object -Unique)) {
+        $mine = @($rows | Where-Object { $_.Id -eq $id })
+        [void]$sb.Append("<tr><td>$(& $enc $id)</td><td>$(& $enc $mine[0].Name)</td>")
+        foreach ($w in $words) { [void]$sb.Append("<td>$(@($mine | Where-Object { $_.Status -eq $w }).Count)</td>") }
+        [void]$sb.Append('</tr>')
+    }
+    [void]$sb.Append('</table><h2>Rows that need a look</h2><table><tr><th>Computer</th><th>Id</th><th>Status</th><th>Finding</th></tr>')
+    foreach ($r in @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' })) {
+        [void]$sb.Append("<tr class=`"$($r.Status)`"><td>$(& $enc $r.ComputerName)</td><td>$(& $enc $r.Id)</td><td>$($r.Status)</td><td>$(& $enc $r.Summary)</td></tr>")
+    }
+    [void]$sb.Append('</table><h2>Repairs</h2><table><tr><th>Computer</th><th>Repair</th><th>Outcome</th><th>Message</th></tr>')
+    foreach ($d in $all) { foreach ($e in $d.Repairs) { [void]$sb.Append("<tr><td>$(& $enc $d.ComputerName)</td><td>$(& $enc $e.Name)</td><td>$(& $enc $e.Outcome)</td><td>$(& $enc $e.Message)</td></tr>") } }
+    [void]$sb.Append('</table>')
+    if ($unread.Count -gt 0) {
+        [void]$sb.Append('<h2>Files that could not be used</h2><ul>')
+        foreach ($u in $unread) { [void]$sb.Append("<li>$(& $enc $u)</li>") }
+        [void]$sb.Append('</ul>')
+    }
+    [void]$sb.Append('</body></html>')
+    if (-not (Test-Path -LiteralPath $OutputPath)) { New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null }
+    $html = Join-Path $OutputPath 'devices.html'
+    $csvPath = Join-Path $OutputPath 'devices.csv'
+    [IO.File]::WriteAllText($html, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    $rows | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
+    [pscustomobject]@{ Devices = $all.Count; Unread = $unread.Count; Html = $html; Csv = $csvPath }
+}
+
 
 # The path of this file, so Export-SctDeviceScript can copy it.
 $script:SctDeviceSourcePath = $PSCommandPath

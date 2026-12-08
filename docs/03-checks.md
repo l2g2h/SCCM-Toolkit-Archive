@@ -48,7 +48,7 @@ How to read an entry:
 | SCT.SRV.001 | Site server disks have free space | Site server | Medium | Documented | `Test-SctSiteServerDisk` |
 | SCT.SRV.002 | Local administrators of the site server | Site server | Medium | Documented | `Test-SctSiteServerAdministrator` |
 | SCT.CLOUD.004 | Client communication uses HTTPS or Enhanced HTTP | Cloud attach | High | Undocumented | `Test-SctClientCommunication` |
-| SCT.CLIENT.004 | Software update-based client installation | Client deployment | High | Undocumented | `Test-SctUpdateBasedClientInstall` |
+| SCT.CLIENT.004 | Software update-based client installation is off | Client deployment | High | Undocumented | `Test-SctUpdateBasedClientInstall` |
 | SCT.ACCT.002 | Active Directory discovery accounts | Accounts | Medium | Undocumented | `Test-SctDiscoveryAccount` |
 | SCT.SUP.003 | Software update points use SSL to WSUS | Software updates | Medium | Undocumented | `Test-SctUpdatePointConnection` |
 | SCT.JOIN.002 | Cloud services in the default client settings | Identity | Medium | Undocumented | `Test-SctCloudClientSetting` |
@@ -65,8 +65,9 @@ How to read an entry:
 | SCT.CLOUD.003 | Microsoft Entra tenants and app registrations connected to the site | Cloud attach | Medium | Undocumented | `Test-SctEntraConnection` |
 | SCT.INV.003 | Distribution points and PXE | Site inventory | Medium | Documented | `Test-SctDistributionPoint` |
 | SCT.REPL.006 | Third-party software update catalogs | Content to replace | Medium | Undocumented | `Test-SctThirdPartyUpdateCatalog` |
+| SCT.REPL.013 | Scripts in the Run Scripts library | Content to replace | Medium | Documented | `Test-SctRunScript` |
 | SCT.REPL.009 | Endpoint Protection and antimalware policies | Content to replace | Medium | Documented | `Test-SctAntimalwarePolicy` |
-| SCT.SEC.005 | Signing and encryption settings | Security | Medium | Undocumented | `Test-SctSigningAndEncryption` |
+| SCT.SEC.005 | Signing and encryption are required | Security | Medium | Undocumented | `Test-SctSigningAndEncryption` |
 | SCT.SUP.004 | Software updates in the default client settings | Software updates | Medium | Undocumented | `Test-SctUpdateClientSetting` |
 | SCT.INV.007 | Reporting services point and custom reports | Site inventory | Low | Documented | `Test-SctReportingPoint` |
 
@@ -200,7 +201,7 @@ Reports whether network access accounts are configured at the site.
 Lists which Active Directory and network discovery methods are enabled.
 
 - **Reads**: SMS_SCI_Component rows whose name contains DISCOVERY; for System, User, Group and Forest discovery, property SETTINGS (Value1 = ACTIVE means enabled); for Network Discovery, property "Discovery Enabled" (Value1 = TRUE means enabled). Heartbeat Discovery is read from SMS_SCI_ClientConfig, item "Client Properties", property "Enable Heartbeat DDR" (Value = 1 means enabled).
-- **Decides**: always Info, listing the enabled methods. Investigate when no discovery component is found.
+- **Decides**: Warning when Heartbeat Discovery is found and off (clients then drop to inactive and their records age out). Otherwise Info, listing the enabled methods. Investigate when no discovery component is found. (Maintainer's decision, 2026-12-07.)
 - **Why**: discovery keeps creating device records from Active Directory. It has to be off before decommission and it shows how much the site still depends on AD DS.
 - **Note**: NOT VERIFIED against the console. All setting names and values were seen on a live 2603 site (0.12.0); before that, Network Discovery was read from the wrong property and Heartbeat Discovery was not covered. Heartbeat Discovery is how clients report that they are alive; it is expected to be on while clients exist.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery
@@ -450,7 +451,7 @@ Reports distribution point groups that have content in an error state.
 Reports fixed disks on the site server that are low on free space.
 
 - **Reads**: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
-- **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+- **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Investigate when Windows on the server cannot be read.
 - **Why**: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
 - **Settings you can change**: `-WarnPercent` (default 20) and `-FailPercent` (default 10). Both are this toolkit's defaults, not Microsoft limits.
 - **Note**: Covers only the server named in -SiteServer, not every site system.
@@ -463,7 +464,7 @@ Reports fixed disks on the site server that are low on free space.
 Lists the members of the local Administrators group on the site server.
 
 - **Reads**: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
-- **Decides**: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+- **Decides**: always Info, with the number of members and their names in Data. Investigate when Windows on the server cannot be read.
 - **Why**: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. Idea from Misconfiguration Manager; no code copied.
 - **Note**: Members of nested groups are not expanded. Data holds account names; keep results out of public places.
 - **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser
@@ -475,21 +476,21 @@ Lists the members of the local Administrators group on the site server.
 Reports how clients are allowed to talk to the site: HTTPS only, Enhanced HTTP, or plain HTTP.
 
 - **Reads**: SMS_SCI_Component, component SMS_SITE_COMPONENT_MANAGER, property IISSSLState (a number made of flags), and SMS_SCI_SysResUse rows for management points and distribution points, property SslState. The flags are read as: 1024 = Enhanced HTTP (the site makes its own certificates for HTTP site systems); 64 or 128 = HTTP connections are allowed; 32 = clients check the certificate revocation list; 256 = clients use a PKI certificate when they have one. No HTTP flag and no 1024 = HTTPS only.
-- **Decides**: always Info. Investigate when the component or the property is missing.
+- **Decides**: Fail when HTTP is allowed and Enhanced HTTP is off (plain HTTP). Pass for HTTPS only or Enhanced HTTP. Investigate when the component or the property is missing. (Maintainer's decision, 2026-12-07.)
 - **Why**: Microsoft has deprecated plain HTTP client communication. A site on HTTP without Enhanced HTTP should be moved before any other project work, and cloud management gateway and co-management features depend on HTTPS or Enhanced HTTP.
-- **Note**: VERIFIED on 2603 for one value: 1248 was compared with the console (HTTPS or EHTTP, revocation list check on, PKI client certificate off) and matched. The meaning of each flag is not documented by Microsoft and is worked out from the values that sites show, so other values (HTTPS only, plain HTTP on older versions) are still unproven. The 2603 console no longer offers plain HTTP at all. The verdict (when is this a Warning or a Fail) is an open decision for the maintainer.
+- **Note**: VERIFIED on 2603 for one value: 1248 was compared with the console (HTTPS or EHTTP, revocation list check on, PKI client certificate off) and matched. The meaning of each flag is not documented by Microsoft and is worked out from the values that sites show, so other values (HTTPS only, plain HTTP on older versions) are still unproven. The 2603 console no longer offers plain HTTP at all. The Fail state (plain HTTP) has not been seen on a live site; the 2603 console no longer offers it.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http
 
-## SCT.CLIENT.004 Software update-based client installation
+## SCT.CLIENT.004 Software update-based client installation is off
 
 `Test-SctUpdateBasedClientInstall` | Area: Client deployment | Priority: High | Data source: Undocumented | Verified on a live site: Yes, on 2603
 
 Reports whether the site publishes the client to WSUS (software update-based client installation).
 
 - **Reads**: SMS_SCI_Component, component SMS_WSUS_CONFIGURATION_MANAGER, property SMSClientDeployment (Value1 = Disabled when off).
-- **Decides**: always Info. Investigate when the component or the property is missing.
+- **Decides**: Warning when it is on. Pass when it is off. Investigate when the component or the property is missing. (Maintainer's decision, 2026-12-07.)
 - **Why**: with this on, every domain computer that scans against the software update point installs or reinstalls the client by itself. It has to be off before clients are removed, or removed clients come back.
-- **Note**: VERIFIED on 2603 for the off state: the value Disabled was compared with the console (box unticked) and matched. The value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+- **Note**: VERIFIED on 2603 for the off state: the value Disabled was compared with the console (box unticked) and matched. The value it has when on was not seen, so anything other than Disabled is reported as on.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
 
 ## SCT.ACCT.002 Active Directory discovery accounts
@@ -499,9 +500,9 @@ Reports whether the site publishes the client to WSUS (software update-based cli
 Lists the accounts that Active Directory discovery methods run as.
 
 - **Reads**: SMS_SCI_Component rows whose name contains DISCOVERY; their property lists whose name starts with "AD Accounts:" (one list per search location; the values are the accounts).
-- **Decides**: always Info, listing the accounts. An empty list means discovery runs as the site server's computer account.
+- **Decides**: Warning when any named account is used, listing the accounts. Pass when there is none (discovery then runs as the site server's computer account). (Maintainer's decision, 2026-12-07; the same treatment as the network access account.)
 - **Why**: each of these is an Active Directory account the site depends on. They are part of what has to be found and retired when the site is decommissioned, and they are often over-privileged.
-- **Note**: NOT VERIFIED against the console. The list name was seen on a live 2603 site. The result holds account names: keep saved results out of public places. The verdict (Warning when accounts exist, as for the network access account?) is an open decision for the maintainer.
+- **Note**: NOT VERIFIED against the console. The list name was seen on a live 2603 site. The result holds account names: keep saved results out of public places.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts
 
 ## SCT.SUP.003 Software update points use SSL to WSUS
@@ -511,9 +512,9 @@ Lists the accounts that Active Directory discovery methods run as.
 Reports how each software update point connects to WSUS: ports, SSL, and the WSUS database.
 
 - **Reads**: SMS_SCI_SysResUse rows with RoleName "SMS Software Update Point"; properties SSLWSUS (1 = WSUS requires SSL), WSUSIISPort, WSUSIISSSLPort, UseProxy, and DBServerName (Value2; a name that ends in MICROSOFT##WID means the Windows Internal Database).
-- **Decides**: always Info, one entry per software update point. Info with a count of 0 when there is none.
+- **Decides**: Warning when any software update point does not use SSL to WSUS. Pass when all do. Info with a count of 0 when there is none. (Maintainer's decision, 2026-12-07.)
 - **Why**: WSUS without SSL lets a device on the network tamper with update metadata; it is a known attack path against Configuration Manager. The database type matters for WSUS maintenance while the site still runs.
-- **Note**: NOT VERIFIED against the console. Property names and values were seen on a live 2603 site with SSL off. The verdict (Warning when SSL is off?) is an open decision for the maintainer.
+- **Note**: NOT VERIFIED against the console. Property names and values were seen on a live 2603 site with SSL off. The database type is reported as a fact and is not judged.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl
 
 ## SCT.JOIN.002 Cloud services in the default client settings
@@ -684,6 +685,18 @@ Reports whether third-party software update catalogs are in use.
 - **Note**: NOT VERIFIED. The property was seen (value 0) on a live 2603 site; the catalog class exists there but its rows and properties have not been seen, so the check only counts rows and cannot yet tell a subscribed catalog from a listed one. A read of the catalog class that fails is reported in the summary, not as a failure.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/sum/deploy-use/third-party-software-updates
 
+## SCT.REPL.013 Scripts in the Run Scripts library
+
+`Test-SctRunScript` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts the scripts in the Run Scripts library and how many are approved.
+
+- **Reads**: SMS_Scripts: ScriptName, ApprovalState, Author. Built-in rows (author "Microsoft", or the CMPivot script) are counted apart from the site's own.
+- **Decides**: always Info. A count of 0 when the library holds no script of the site's own.
+- **Why**: Run Scripts is how many teams do on-demand fixes. Each script people still rely on needs a new home in Intune (a platform script or a Remediation run on demand) before the site is retired.
+- **Note**: NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there); no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined, 3 = approved) and the way built-in rows are recognised are assumptions. The result holds script names.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
+
 ## SCT.REPL.009 Endpoint Protection and antimalware policies
 
 `Test-SctAntimalwarePolicy` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
@@ -696,14 +709,14 @@ Counts custom antimalware policies and reports whether the site has an Endpoint 
 - **Note**: NOT VERIFIED. The class and property names were read from a live 2603 site that has no Endpoint Protection point and, as far as the snapshot shows, no custom policy, so no row has been seen. The role name is taken from the component list of that site.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/protect/deploy-use/endpoint-antimalware-policies
 
-## SCT.SEC.005 Signing and encryption settings
+## SCT.SEC.005 Signing and encryption are required
 
 `Test-SctSigningAndEncryption` | Area: Security | Priority: Medium | Data source: Undocumented | Verified on a live site: No
 
 Reports the site's signing and encryption settings and how new computers are approved.
 
 - **Reads**: SMS_SCI_Component. From component SMS_SITE_COMPONENT_MANAGER: "Enforce Message Signing" (1 = clients must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state messages are encrypted).
-- **Decides**: always Info. Investigate when the site component manager is not returned.
+- **Decides**: Warning when signing, SHA-256 or encryption is found and off. Pass otherwise. The approval method is reported as a fact and not judged. Investigate when the site component manager is not returned. (Maintainer's decision, 2026-12-07. Encryption is off by default in the product, so expect this warning on most sites.)
 - **Why**: these settings decide how well client traffic is protected while the site still runs, and they are standard items in a security review of a site that will stay in service through a long migration.
 - **Note**: NOT VERIFIED against the console. The four property names and their values were seen on a live 2603 site (signing 1, SHA-256 1, encryption 0, approval 1). Which console option each approval number stands for (taken here as 0 = manual, 1 = computers in trusted domains, 2 = all computers) is an assumption until compared with Hierarchy Settings > Client Approval and Conflicting Records.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption

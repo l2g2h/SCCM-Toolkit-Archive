@@ -45,8 +45,8 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.REPL.010 | Packages to replace | SMS_Package |
 | SCT.REPL.012 | Deployments by type | SMS_DeploymentSummary |
 | SCT.OPS.005 | Content is distributed without errors | SMS_DPGroupInfo |
-| SCT.SRV.001 | Site server disks have free space | Windows on the site server (skipped without access) |
-| SCT.SRV.002 | Local administrators of the site server | Windows on the site server (skipped without access) |
+| SCT.SRV.001 | Site server disks have free space | Windows on the site server (Investigate without access) |
+| SCT.SRV.002 | Local administrators of the site server | Windows on the site server (Investigate without access) |
 
 ## Requirements
 

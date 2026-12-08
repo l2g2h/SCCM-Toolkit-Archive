@@ -4,7 +4,7 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-05
 
-**On-premises status words: `Skipped` stays for "the account lacks access"; `Error` becomes `Investigate`.** (Maintainer.) `Investigate` means the check could not read what it needs or something went wrong in it, so a person has to look; it says nothing about the site. Both halves of the toolkit now use Investigate for "could not judge". One difference remains and is the maintainer's to settle: in the pack a missing *permission* also ends as Investigate, while on-premises missing *access* ends as Skipped.
+**Superseded on 2026-12-07 for the access case: since 0.14.0 a check the account lacks access for is `Investigate` ("Could not run: ..."), the same as in the pack; `Skipped` means nothing to judge.** (Maintainer.) The earlier decision read: **On-premises status words: `Skipped` stays for "the account lacks access"; `Error` becomes `Investigate`.** (Maintainer.) `Investigate` means the check could not read what it needs or something went wrong in it, so a person has to look; it says nothing about the site. Both halves of the toolkit now use Investigate for "could not judge". One difference remains and is the maintainer's to settle: in the pack a missing *permission* also ends as Investigate, while on-premises missing *access* ends as Skipped.
 
 **Pack tests that ran and found devices or settings with a problem keep `Investigate`.** (Maintainer.) Broken clients, devices not syncing, stale objects, a restriction that blocks Windows: a person has to look at the list before anything is certain.
 
@@ -84,15 +84,15 @@ Nothing below is built past the point where it would need the answer.
 
 | Question | What is built now | What other tools of this kind do |
 |---|---|---|
-| Should any of the nineteen checks added in 0.12.0 warn or fail? | All report Info | Rule-based health check tools give every rule a class (warning or error), a criticality and an on/off switch, kept in a file apart from the code, with thresholds in a second file. Security audit tools treat NTLM fallback, automatic push, plain HTTP and missing PKI as findings. Inventory rows are never judged |
+| Should any of the checks added in 0.12 warn or fail? | DECIDED 2026-12-07 and built in 0.13.0: plain HTTP = Fail; software update-based client install on, WSUS without SSL, discovery accounts, Heartbeat Discovery off, signing or SHA-256 off = Warning; inventories and counts stay Info. Encryption off = Warning too (it is the product default, so most sites will show it) | Rule-based health check tools give every rule a class (warning or error), a criticality and an on/off switch. They judge Heartbeat off, signing and encryption off, and account use. Security audit tools treat plain HTTP and missing PKI as findings. No tool has a rule for update-based client install or WSUS SSL; those two rest on Microsoft's documentation. Inventory rows are never judged |
 | Layout of the combined page | Topics side by side, then both full lists; each side's own status words; no score | No tool found shows a site beside a tenant; single-page HTML reports with the findings first are the common form |
-| Check Ids that differ from the agreed check list (packages, automatic deployment rules, administrative users) | Left as they are; new checks use the list's Ids | Tools with stable Ids never renumber after release; before release they do |
-| What client health checks are for, and whether they repair | Not started | One script or module plus one settings file where each check and each repair has its own switch, and a "checks only" switch; run daily as SYSTEM by a scheduled task; results to a file, a share, a database or a web service |
+| Check Ids that differ from the agreed check list | DECIDED 2026-12-07: the Ids stay as built; the planning list was changed to match (packages SCT.REPL.010, automatic deployment rules SCT.SUP.002, administrative users SCT.SEC.003; the planned Run Scripts check moves to SCT.REPL.013) | One tool with the same scheme renumbered early and then froze; the others use running numbers or names |
+| What device-side checks are for, and whether they repair | DECIDED 2026-12-07, not built yet: readiness checks AND classic client health checks, including co-management, join state and certificates; repairs are included but each runs only when specifically asked for (off by default, a switch per repair); the repair code lives in this public repository | One script or module plus one settings file where each check and each repair has its own switch, and a "checks only" switch; run daily as SYSTEM by a scheduled task; results to a file, a share, a database or a web service |
 | Format of the site documentation export | Not started | Either one formatted HTML file laid out like the console, or collect to files first and build Word, Excel or HTML from them |
 | First change script and its delivery forms | Not started; forms decided on 2026-12-05 (an Intune detect-and-remediate pair, a script with `-WhatIf`, others after research) | Client removal is delivered as an Intune detect-and-fix pair, as a scheduled task put in place by Group Policy, by Configuration Manager itself while it still exists, or by hand |
-| A missing permission is Investigate in the pack and Skipped on-premises | Left different | Both words are in use across tools for this case |
+| A missing permission is Investigate in the pack and Skipped on-premises | DECIDED 2026-12-07: both Investigate (built in 0.14.0). Skipped now only means nothing to judge | Both words are in use across tools for this case |
 
-## Choices made in the two drafts of 0.13.0 (for the maintainer to confirm or change)
+## Choices made in the two drafts of 0.14.0 (for the maintainer to confirm or change)
 
 Both commands were built as drafts while the maintainer was away. None of these choices is settled.
 

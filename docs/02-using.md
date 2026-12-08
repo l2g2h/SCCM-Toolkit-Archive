@@ -123,7 +123,7 @@ The page holds server names, the site code and device counts of a tenant. Keep i
 
 ## Draft: a worksheet for comparing a run with the console
 
-Draft, added in 0.13.0 for the maintainer to try; its shape may change.
+Draft, added in 0.14.0 for the maintainer to try; its shape may change.
 
 ```powershell
 Import-SctResult .\Output\<run folder>\results.json | Export-SctVerificationSheet -Path .\Output\verify.md
@@ -135,7 +135,7 @@ The same console paths are in `Get-SctCheck` (column `Console`) and in the table
 
 ## Draft: export the applications for repackaging
 
-Draft, added in 0.13.0; **not yet run against a site that has applications**.
+Draft, added in 0.14.0; **not yet run against a site that has applications**.
 
 ```powershell
 Export-SctApplicationInventory -Path .\Output
@@ -182,7 +182,7 @@ Every check returns one object with these properties:
 | `Warning` | Needs a decision or cleanup before or during the migration | Read the summary; plan it |
 | `Fail` | Broken or out of support right now | Fix before relying on the site |
 | `Info` | A count or a fact, with no judgement (how many applications, which discovery methods are on) | Use it for sizing and planning |
-| `Skipped` | The check was not run because the account lacks the access it needs (the word Pester and Maester use). The summary gives the reason | Not a finding. Run on the site server, or with local administrator rights there, to include it |
+| `Skipped` | There is nothing to judge. No site check returns it today. (Until 0.13.0 this word was used for a check the account lacked access for; since 0.14.0 that is `Investigate` with a summary that starts "Could not run:") | Not a finding |
 | `Investigate` | The check could not read what it needs or something went wrong in it: the data is missing, or this site's layout differs from what the check expects. (Called `Error` before version 0.11.0) | Not a finding about the site. Note the message; it usually means access, or a check that needs correcting |
 
 ### What the priority words mean

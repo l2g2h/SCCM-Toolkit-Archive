@@ -2,12 +2,31 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
-## 0.13.0 (2026-12-07) - two drafts
+## 0.14.0 (2026-12-07)
 
-Both are drafts for the maintainer to try; the choices made in them are listed in `docs/05-decisions.md` and may change.
+The two exports below are drafts for the maintainer to try; the choices made in them are listed in `docs/05-decisions.md` and may change.
 
+- **Changed, maintainer's decision 2026-12-07**: a check the account lacks access for is now `Investigate` with a
+  summary that starts "Could not run:", the same word the Maester pack uses. `Skipped` is kept and now only means
+  there is nothing to judge. Saved runs from before 0.14.0 still show `Skipped` for the two site server checks.
+- New check SCT.REPL.013 `Test-SctRunScript`: scripts in the Run Scripts library (Info; not verified). 56 checks.
 - Draft `Export-SctVerificationSheet`: a Markdown worksheet for comparing a run with the console (finding, where to look, verified or not, a "Matches?" column). `Get-SctCheck` has a new column `Console` with the same paths, and every check has one.
 - Draft `Export-SctApplicationInventory`: a read-only export of every application and deployment type (install and uninstall command lines, content source, detection method, install context) to CSV and JSON, as the worklist for repackaging into Intune. Not yet run against a site that has applications; the XML element names are from general knowledge of the format.
+
+## 0.13.0 (2026-12-07)
+
+Six checks now give a verdict instead of a bare fact, as decided by the maintainer after reading how other tools treat each setting.
+
+- SCT.CLOUD.004 client communication: **Fail** for plain HTTP (HTTP allowed, Enhanced HTTP off); Pass for HTTPS only or Enhanced HTTP.
+- SCT.CLIENT.004 software update-based client installation: **Warning** when on, Pass when off. Its name is now worded as the good state, "Software update-based client installation is off".
+- SCT.SUP.003 software update points: **Warning** when any does not use SSL to WSUS, Pass when all do. The database type stays a fact.
+- SCT.ACCT.002 discovery accounts: **Warning** when a named account is used, Pass when none is. The same treatment as the network access account.
+- SCT.DISC.001 discovery methods: **Warning** when Heartbeat Discovery is off; otherwise Info as before.
+- SCT.SEC.005: **Warning** when signing, SHA-256 or encryption is off, Pass otherwise. Renamed "Signing and encryption are required". Encryption is off by default in the product, so expect this warning on most sites. The approval method stays a fact.
+- Inventory and count checks stay Info.
+- Check Ids: the maintainer decided to keep the Ids as built and change the planning list instead. Nothing is renamed.
+
+On the lab site this turns three Info rows into Warnings (WSUS without SSL, a discovery account, encryption off) and two into Passes.
 
 ## 0.12.1 (2026-12-07)
 

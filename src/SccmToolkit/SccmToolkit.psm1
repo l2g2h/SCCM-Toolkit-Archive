@@ -113,6 +113,7 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.INV.003'; Command = 'Test-SctDistributionPoint'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.006'; Command = 'Test-SctThirdPartyUpdateCatalog'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.REPL.009'; Command = 'Test-SctAntimalwarePolicy'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.013'; Command = 'Test-SctRunScript'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SEC.005'; Command = 'Test-SctSigningAndEncryption'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.SUP.004'; Command = 'Test-SctUpdateClientSetting'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.INV.007'; Command = 'Test-SctReportingPoint'; Priority = 'Low'; DataSource = 'Documented' }
@@ -189,6 +190,7 @@ $script:SctConsoleTable = @{
     'SCT.SUP.002' = 'Software Library > Software Updates > Automatic Deployment Rules'
     'SCT.REPL.010' = 'Software Library > Application Management > Packages'
     'SCT.REPL.012' = 'Monitoring > Deployments'
+    'SCT.REPL.013' = 'Software Library > Scripts'
     'SCT.OPS.005' = 'Monitoring > Distribution Status > Distribution Point Group Status'
     'SCT.SRV.001' = 'On the site server: File Explorer > This PC, or Disk Management'
     'SCT.SRV.002' = 'On the site server: Computer Management > Local Users and Groups > Groups > Administrators'
@@ -220,9 +222,10 @@ $script:SctConsoleTable = @{
 #   ServerWmi = read access to Windows management data (namespace root\cimv2) on the site server. Run on the
 #               server itself, any account can read it; from another machine it needs local administrator
 #               rights on the server (that is how Windows guards remote WMI).
-# Invoke-SctAssessment tests each kind of access ONCE, warns which checks will be skipped, and carries on.
-# The word "Skipped" is the one Pester and Maester use, so both halves of a migration report read alike.
-# Name and Area are repeated here so that a skipped row carries the check's real name without running it.
+# Invoke-SctAssessment tests each kind of access ONCE, warns which checks cannot run, and carries on.
+# Since 0.14.0 such a check is Investigate (could not run), the same word the Maester pack uses for it.
+# "Skipped" is kept for "nothing to judge". Name and Area are repeated here so that the row carries the
+# check's real name without running it.
 $script:SctRequiresTable = @{
     'SCT.SRV.001' = @{ Access = 'ServerWmi'; Name = 'Site server disks have free space'; Area = 'Site server' }
     'SCT.SRV.002' = @{ Access = 'ServerWmi'; Name = 'Local administrators of the site server'; Area = 'Site server' }
@@ -290,7 +293,8 @@ function New-SctResult {
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
     out of support now. Info = a count or a fact, no judgement. Investigate = the check could not read what it
     needs, or something went wrong in it: it says nothing about the site yet, so a person has to look.
-    Skipped = the check was not run because the account lacks the access it needs; the summary gives the reason.
+    A check the account lacks the access for is Investigate too (since 0.14.0); its summary starts "Could not run:".
+    Skipped = there is nothing to judge. No site check returns it today; the word is kept for that meaning.
 
     Internal: not exported.
     .PARAMETER Id
@@ -1033,7 +1037,9 @@ function Test-SctDiscoveryMethod {
     property SETTINGS (Value1 = ACTIVE means enabled); for Network Discovery, property "Discovery Enabled"
     (Value1 = TRUE means enabled). Heartbeat Discovery is read from SMS_SCI_ClientConfig, item
     "Client Properties", property "Enable Heartbeat DDR" (Value = 1 means enabled).
-    DECIDES: always Info, listing the enabled methods. Investigate when no discovery component is found.
+    DECIDES: Warning when Heartbeat Discovery is found and off (clients then drop to inactive and their records
+    age out). Otherwise Info, listing the enabled methods. Investigate when no discovery component is found.
+    (Maintainer's decision, 2026-12-07.)
     WHY: discovery keeps creating device records from Active Directory. It has to be off before decommission and
     it shows how much the site still depends on AD DS.
     .PARAMETER SiteCode
@@ -1102,7 +1108,13 @@ function Test-SctDiscoveryMethod {
     else {
         $summary = "Enabled: $($enabledNames -join ', '). Discovery must be turned off before the site is decommissioned."
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    $status = 'Info'
+    $heartbeatRow = $data | Where-Object { $_.Method -eq 'Heartbeat Discovery' } | Select-Object -First 1
+    if ($heartbeatRow -and -not $heartbeatRow.Enabled) {
+        $status = 'Warning'
+        $summary += ' Heartbeat Discovery is off: clients cannot report that they are alive, so they turn inactive and their records age out.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Get-SctPolicyXml {
@@ -2192,7 +2204,8 @@ function Test-SctClientCommunication {
     The flags are read as: 1024 = Enhanced HTTP (the site makes its own certificates for HTTP site systems);
     64 or 128 = HTTP connections are allowed; 32 = clients check the certificate revocation list;
     256 = clients use a PKI certificate when they have one. No HTTP flag and no 1024 = HTTPS only.
-    DECIDES: always Info. Investigate when the component or the property is missing.
+    DECIDES: Fail when HTTP is allowed and Enhanced HTTP is off (plain HTTP). Pass for HTTPS only or Enhanced
+    HTTP. Investigate when the component or the property is missing. (Maintainer's decision, 2026-12-07.)
     WHY: Microsoft has deprecated plain HTTP client communication. A site on HTTP without Enhanced HTTP should be
     moved before any other project work, and cloud management gateway and co-management features depend on
     HTTPS or Enhanced HTTP.
@@ -2211,7 +2224,7 @@ function Test-SctClientCommunication {
     check on, PKI client certificate off) and matched. The meaning of each flag is not documented by Microsoft
     and is worked out from the values that sites show, so other values (HTTPS only, plain HTTP on older
     versions) are still unproven. The 2603 console no longer offers plain HTTP at all.
-    The verdict (when is this a Warning or a Fail) is an open decision for the maintainer.
+    The Fail state (plain HTTP) has not been seen on a live site; the 2603 console no longer offers it.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http
     #>
@@ -2259,10 +2272,12 @@ function Test-SctClientCommunication {
         Roles        = $roleData
     }
     $summary = "Site setting: $mode. $httpsRoles of $($roleData.Count) management and distribution point(s) run on HTTPS."
+    $status = 'Pass'
     if (-not $enhancedHttp -and $httpAllowed) {
-        $summary += ' Plain HTTP client communication is deprecated by Microsoft.'
+        $status = 'Fail'
+        $summary += ' Plain HTTP client communication is deprecated by Microsoft; turn on Enhanced HTTP or move to HTTPS.'
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Test-SctUpdateBasedClientInstall {
@@ -2273,7 +2288,8 @@ function Test-SctUpdateBasedClientInstall {
     Check SCT.CLIENT.004.
     READS: SMS_SCI_Component, component SMS_WSUS_CONFIGURATION_MANAGER, property SMSClientDeployment
     (Value1 = Disabled when off).
-    DECIDES: always Info. Investigate when the component or the property is missing.
+    DECIDES: Warning when it is on. Pass when it is off. Investigate when the component or the property is
+    missing. (Maintainer's decision, 2026-12-07.)
     WHY: with this on, every domain computer that scans against the software update point installs or
     reinstalls the client by itself. It has to be off before clients are removed, or removed clients come back.
     .PARAMETER SiteCode
@@ -2288,7 +2304,7 @@ function Test-SctUpdateBasedClientInstall {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     VERIFIED on 2603 for the off state: the value Disabled was compared with the console (box unticked) and
-    matched. The value it has when on was not seen, so anything other than Disabled is reported as on. The verdict (Warning when on?) is an open decision for the maintainer.
+    matched. The value it has when on was not seen, so anything other than Disabled is reported as on.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP
     #>
@@ -2298,7 +2314,7 @@ function Test-SctUpdateBasedClientInstall {
         [string] $SiteServer = 'localhost',
         $CimSession
     )
-    $id = 'SCT.CLIENT.004'; $name = 'Software update-based client installation'; $area = 'Client deployment'
+    $id = 'SCT.CLIENT.004'; $name = 'Software update-based client installation is off'; $area = 'Client deployment'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP'
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName='SMS_WSUS_CONFIGURATION_MANAGER'" -f $SiteCode))
@@ -2310,12 +2326,12 @@ function Test-SctUpdateBasedClientInstall {
     $enabled = ([string]$raw -ne 'Disabled')
     $data = [pscustomobject]@{ Enabled = $enabled; Setting = [string]$raw }
     if ($enabled) {
-        $summary = 'Software update-based client installation is on. Turn it off before clients are removed, or they are reinstalled.'
+        $status = 'Warning'; $summary = 'Software update-based client installation is on. Turn it off before clients are removed, or they are reinstalled.'
     }
     else {
-        $summary = 'Software update-based client installation is off.'
+        $status = 'Pass'; $summary = 'Software update-based client installation is off.'
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Test-SctDiscoveryAccount {
@@ -2326,8 +2342,9 @@ function Test-SctDiscoveryAccount {
     Check SCT.ACCT.002.
     READS: SMS_SCI_Component rows whose name contains DISCOVERY; their property lists whose name starts with
     "AD Accounts:" (one list per search location; the values are the accounts).
-    DECIDES: always Info, listing the accounts. An empty list means discovery runs as the site server's
-    computer account.
+    DECIDES: Warning when any named account is used, listing the accounts. Pass when there is none (discovery
+    then runs as the site server's computer account). (Maintainer's decision, 2026-12-07; the same treatment
+    as the network access account.)
     WHY: each of these is an Active Directory account the site depends on. They are part of what has to be
     found and retired when the site is decommissioned, and they are often over-privileged.
     .PARAMETER SiteCode
@@ -2342,8 +2359,7 @@ function Test-SctDiscoveryAccount {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     NOT VERIFIED against the console. The list name was seen on a live 2603 site. The result holds account
-    names: keep saved results out of public places. The verdict (Warning when accounts exist, as for the
-    network access account?) is an open decision for the maintainer.
+    names: keep saved results out of public places.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts
     #>
@@ -2369,12 +2385,12 @@ function Test-SctDiscoveryAccount {
     $accounts = @($rows | ForEach-Object { $_.Account } | Sort-Object -Unique)
     $data = [pscustomobject]@{ Count = $accounts.Count; Accounts = $accounts; ByComponent = $rows }
     if ($accounts.Count -eq 0) {
-        $summary = 'No discovery method runs as a named account (discovery, where on, uses the site server computer account).'
+        $status = 'Pass'; $summary = 'No discovery method runs as a named account (discovery, where on, uses the site server computer account).'
     }
     else {
-        $summary = "$($accounts.Count) account(s) are used by Active Directory discovery. Retire them at decommission."
+        $status = 'Warning'; $summary = "$($accounts.Count) account(s) are used by Active Directory discovery. Keep their rights minimal and retire them at decommission."
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
 function Test-SctUpdatePointConnection {
@@ -2386,7 +2402,8 @@ function Test-SctUpdatePointConnection {
     READS: SMS_SCI_SysResUse rows with RoleName "SMS Software Update Point"; properties SSLWSUS (1 = WSUS
     requires SSL), WSUSIISPort, WSUSIISSSLPort, UseProxy, and DBServerName (Value2; a name that ends in
     MICROSOFT##WID means the Windows Internal Database).
-    DECIDES: always Info, one entry per software update point. Info with a count of 0 when there is none.
+    DECIDES: Warning when any software update point does not use SSL to WSUS. Pass when all do. Info with a
+    count of 0 when there is none. (Maintainer's decision, 2026-12-07.)
     WHY: WSUS without SSL lets a device on the network tamper with update metadata; it is a known attack path
     against Configuration Manager. The database type matters for WSUS maintenance while the site still runs.
     .PARAMETER SiteCode
@@ -2401,7 +2418,7 @@ function Test-SctUpdatePointConnection {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     NOT VERIFIED against the console. Property names and values were seen on a live 2603 site with SSL off.
-    The verdict (Warning when SSL is off?) is an open decision for the maintainer.
+    The database type is reported as a fact and is not judged.
     .LINK
     https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl
     #>
@@ -2439,8 +2456,10 @@ function Test-SctUpdatePointConnection {
         return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
             -Summary 'The site has no software update point.'
     }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
-        -Summary "$sslCount of $($points.Count) software update point(s) use SSL to WSUS. $widCount use the Windows Internal Database."
+    $status = 'Pass'; $advice = ''
+    if ($sslCount -lt $points.Count) { $status = 'Warning'; $advice = ' WSUS without SSL lets a device on the network tamper with update metadata.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$sslCount of $($points.Count) software update point(s) use SSL to WSUS. $widCount use the Windows Internal Database.$advice"
 }
 
 function Test-SctCloudClientSetting {
@@ -3243,6 +3262,59 @@ function Test-SctThirdPartyUpdateCatalog {
     New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
+function Test-SctRunScript {
+    <#
+    .SYNOPSIS
+    Counts the scripts in the Run Scripts library and how many are approved.
+    .DESCRIPTION
+    Check SCT.REPL.013.
+    READS: SMS_Scripts: ScriptName, ApprovalState, Author. Built-in rows (author "Microsoft", or the CMPivot script)
+    are counted apart from the site's own.
+    DECIDES: always Info. A count of 0 when the library holds no script of the site's own.
+    WHY: Run Scripts is how many teams do on-demand fixes. Each script people still rely on needs a new home in
+    Intune (a platform script or a Remediation run on demand) before the site is retired.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctRunScript -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there);
+    no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined,
+    3 = approved) and the way built-in rows are recognised are assumptions. The result holds script names.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.013'; $name = 'Scripts in the Run Scripts library'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT * FROM SMS_Scripts')
+    $own = New-Object System.Collections.Generic.List[object]
+    $builtIn = 0
+    foreach ($row in $rows) {
+        $scriptName = [string](Get-SctRowValue -Row $row -Name 'ScriptName')
+        $author = [string](Get-SctRowValue -Row $row -Name 'Author')
+        if ($author -eq 'Microsoft' -or $scriptName -eq 'CMPivot') { $builtIn++; continue }
+        $own.Add([pscustomobject]@{ Name = $scriptName; ApprovalState = (Get-SctRowValue -Row $row -Name 'ApprovalState') })
+    }
+    $list = $own.ToArray()
+    $approved = @($list | Where-Object { "$($_.ApprovalState)" -eq '3' }).Count
+    $data = [pscustomobject]@{ Count = $list.Count; Approved = $approved; BuiltIn = $builtIn; Scripts = $list }
+    if ($list.Count -eq 0) { $summary = 'The Run Scripts library holds no script of the site''s own.' }
+    else { $summary = "$($list.Count) script(s) in the Run Scripts library, $approved approved. Each one still in use needs a new home before the site is retired." }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
 function Test-SctAntimalwarePolicy {
     <#
     .SYNOPSIS
@@ -3303,7 +3375,10 @@ function Test-SctSigningAndEncryption {
     must sign what they send), "Enforce Enhanced Hash Algorithm" (1 = SHA-256 required), "Auto Approval" (the
     client approval method). From component SMS_POLICY_PROVIDER: "Use Encryption" (1 = inventory and state
     messages are encrypted).
-    DECIDES: always Info. Investigate when the site component manager is not returned.
+    DECIDES: Warning when signing, SHA-256 or encryption is found and off. Pass otherwise. The approval method
+    is reported as a fact and not judged. Investigate when the site component manager is not returned.
+    (Maintainer's decision, 2026-12-07. Encryption is off by default in the product, so expect this warning
+    on most sites.)
     WHY: these settings decide how well client traffic is protected while the site still runs, and they are
     standard items in a security review of a site that will stay in service through a long migration.
     .PARAMETER SiteCode
@@ -3330,7 +3405,7 @@ function Test-SctSigningAndEncryption {
         [string] $SiteServer = 'localhost',
         $CimSession
     )
-    $id = 'SCT.SEC.005'; $name = 'Signing and encryption settings'; $area = 'Security'
+    $id = 'SCT.SEC.005'; $name = 'Signing and encryption are required'; $area = 'Security'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption'
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND (ComponentName='SMS_SITE_COMPONENT_MANAGER' OR ComponentName='SMS_POLICY_PROVIDER')" -f $SiteCode))
@@ -3354,7 +3429,10 @@ function Test-SctSigningAndEncryption {
         ClientApprovalValue = $approval
     }
     $word = { param($value) if ($null -eq $value) { 'not found' } elseif ($value) { 'on' } else { 'off' } }
-    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+    # Only an explicit "off" warns; a setting that was not found does not.
+    $status = 'Pass'
+    if ($data.RequireSigning -eq $false -or $data.RequireSha256 -eq $false -or $data.UseEncryption -eq $false) { $status = 'Warning' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
         -Summary "Require signing: $(& $word $data.RequireSigning). Require SHA-256: $(& $word $data.RequireSha256). Use encryption: $(& $word $data.UseEncryption). Client approval: $approvalText."
 }
 
@@ -3506,9 +3584,9 @@ function Test-SctSiteServerDisk {
     .SYNOPSIS
     Reports fixed disks on the site server that are low on free space.
     .DESCRIPTION
-    Check SCT.SRV.001. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    Check SCT.SRV.001. Needs ServerWmi access (see Test-SctAccess); returns Investigate with the reason without it.
     READS: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
-    DECIDES: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+    DECIDES: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Investigate when Windows on the server cannot be read.
     WHY: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -3544,8 +3622,8 @@ function Test-SctSiteServerDisk {
                 -Query 'SELECT DeviceID, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3')
     }
     catch {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
-            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary ("Could not run: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
     }
     $data = @(foreach ($disk in $disks) {
             if ([double]$disk.Size -le 0) { continue }   # a disk with no size (empty card reader) says nothing
@@ -3573,9 +3651,9 @@ function Test-SctSiteServerAdministrator {
     .SYNOPSIS
     Lists the members of the local Administrators group on the site server.
     .DESCRIPTION
-    Check SCT.SRV.002. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    Check SCT.SRV.002. Needs ServerWmi access (see Test-SctAccess); returns Investigate with the reason without it.
     READS: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
-    DECIDES: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+    DECIDES: always Info, with the number of members and their names in Data. Investigate when Windows on the server cannot be read.
     WHY: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. The list is what has to be reviewed. Idea from Misconfiguration Manager; no code copied.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -3614,8 +3692,8 @@ function Test-SctSiteServerAdministrator {
         $links = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession -Query $query)
     }
     catch {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
-            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary ("Could not run: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
     }
     # A member comes back as an object reference; its Domain and Name are properties of that reference.
     $members = @(foreach ($link in $links) {
@@ -3640,8 +3718,8 @@ function Invoke-SctAssessment {
     a row with Status Investigate and the message in Summary.
 
     A few checks need more than the SMS Provider (see Get-SctCheck, column Requires). Their access is tested
-    once at the start. If it is missing, a warning names the checks that will be skipped and why, the run
-    carries on, and each of those checks returns a row with Status Skipped and the reason.
+    once at the start. If it is missing, a warning names the checks that cannot run and why, the run
+    carries on, and each of those checks returns a row with Status Investigate and the reason.
 
     Read-only: the module only sends SELECT queries to the SMS Provider. It needs a Configuration Manager role
     that can read the site (Read-only Analyst is the intent; the lowest role that works is not yet confirmed).
@@ -3675,15 +3753,15 @@ function Invoke-SctAssessment {
         $access = Test-SctAccess -SiteServer $SiteServer -CimSession $CimSession
         if (-not $access.ServerWmi) {
             $skipIds = @($needing | Where-Object { $script:SctRequiresTable[$_.Id].Access -eq 'ServerWmi' } | ForEach-Object { $_.Id })
-            Write-Warning ("{0} check(s) will be skipped because Windows on '{1}' cannot be read with this account ({2}): {3}. The other checks continue. Run on the server itself, or with local administrator rights there, to include them." -f $skipIds.Count, $SiteServer, $access.ServerWmiReason, ($skipIds -join ', '))
+            Write-Warning ("{0} check(s) cannot run because Windows on '{1}' cannot be read with this account ({2}): {3}. The other checks continue. Run on the server itself, or with local administrator rights there, to include them." -f $skipIds.Count, $SiteServer, $access.ServerWmiReason, ($skipIds -join ', '))
         }
     }
     foreach ($check in $script:SctCheckTable) {
         $need = $null
         if ($script:SctRequiresTable.ContainsKey($check.Id)) { $need = $script:SctRequiresTable[$check.Id] }
         if ($access -and $need -and -not $access.($need.Access)) {
-            New-SctResult -Id $check.Id -Name $need.Name -Area $need.Area -Status Skipped -SiteCode $SiteCode `
-                -Summary ("Skipped: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
+            New-SctResult -Id $check.Id -Name $need.Name -Area $need.Area -Status Investigate -SiteCode $SiteCode `
+                -Summary ("Could not run: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
             continue
         }
         # One failing check must not stop the others: its error becomes an Investigate row.
@@ -3932,9 +4010,9 @@ function Export-SctHtmlReport {
             [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
         }
         [void]$builder.AppendLine('</p>')
-        $skipped = @($all | Where-Object { [string]$_.Status -eq 'Skipped' }).Count
+        $skipped = @($all | Where-Object { [string]$_.Status -eq 'Investigate' -and [string]$_.Summary -like 'Could not run:*' }).Count
         if ($skipped -gt 0) {
-            [void]$builder.AppendLine("<p class=`"note`"><strong>$skipped check(s) were skipped because the account lacked the access they need.</strong> Their rows say why. The site was not judged on those points.</p>")
+            [void]$builder.AppendLine("<p class=`"note`"><strong>$skipped check(s) could not run because the account lacked the access they need.</strong> Their rows say why. The site was not judged on those points.</p>")
         }
         # Say plainly how much of the page rests on checks nobody has confirmed on a real site yet.
         $unverified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
@@ -4032,7 +4110,7 @@ function Export-SctApplicationInventory {
     .SYNOPSIS
     Exports every application and deployment type, with what is needed to repackage it for Intune.
     .DESCRIPTION
-    DRAFT (0.13.0): added for the maintainer to try; its shape may change. It has not been run against a
+    DRAFT (0.14.0): added for the maintainer to try; its shape may change. It has not been run against a
     site that has applications.
 
     Read-only. For each current application at the site it writes one row per deployment type: application
@@ -4127,7 +4205,7 @@ function Export-SctVerificationSheet {
     .SYNOPSIS
     Writes a worksheet for comparing a run with the console: each finding, where to look, and a box to tick.
     .DESCRIPTION
-    DRAFT (0.13.0): added for the maintainer to try; its shape may change.
+    DRAFT (0.14.0): added for the maintainer to try; its shape may change.
 
     Takes the rows of a run and writes one Markdown file. For every check it shows the finding the toolkit
     reported, the place in the Configuration Manager console where the same thing can be seen, whether the
@@ -4329,7 +4407,7 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctCloudClientSetting, Test-SctMaintenanceTask,
     Test-SctActiveDirectoryPublishing, Test-SctClientVersion, Test-SctHierarchy, Test-SctSiteSystemRole, Test-SctProviderAndDatabase,
     Test-SctCollection, Test-SctClientSetting, Test-SctConfigurationBaseline, Test-SctOsDeploymentContent, Test-SctEntraConnection,
-    Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy,
+    Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctVerificationSheet, Export-SctApplicationInventory

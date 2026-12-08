@@ -10,6 +10,8 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 ## Device module 0.2.0 (unreleased, not yet run on a real device)
 
+- From the classic client-health list: check `SCT.DEV.018` (DNS points to this computer), the cache size verdict
+  and repair `ClientCacheSize` (setting `ClientCacheSizeMB`), and the change `RefreshComplianceState`. 18 checks.
 - `ReinstallClient` (only when named): runs `ccmsetup.exe` when the client is missing, its service is not running,
   or it is below `MinimumClientVersion`. New settings `ClientSetupPath`, `ClientManagementPoint`,
   `ClientInstallProperty`, `InstallTimeoutMinutes`. Cannot be named together with `RemoveClient`.

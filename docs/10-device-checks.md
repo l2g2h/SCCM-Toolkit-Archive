@@ -59,7 +59,7 @@ Invoke-SctDeviceCheck -Repair HardwareInventory -Force               # run it ev
 | SCT.DEV.005 | Services the client depends on | BITS, wuauserv, Winmgmt, CryptSvc | Fail when one is missing or disabled | DependentService |
 | SCT.DEV.006 | Hardware inventory age | WMI root\ccm\invagt InventoryActionStatus | Warning when never run or older than MaxHardwareInventoryDays | HardwareInventory |
 | SCT.DEV.007 | Provisioning mode | registry CCM\CcmExec ProvisioningMode | Fail when true | ProvisioningMode |
-| SCT.DEV.008 | Client cache | WMI root\ccm\SoftMgmtAgent CacheConfig | Info | |
+| SCT.DEV.008 | Client cache | WMI root\ccm\SoftMgmtAgent CacheConfig | Info; with ClientCacheSizeMB set, Pass or Warning | ClientCacheSize |
 | SCT.DEV.009 | Pending restart | two registry keys | Warning when either exists | |
 | SCT.DEV.010 | Free space on the system drive | Win32_LogicalDisk | Warning under MinFreeDiskGB | |
 | SCT.DEV.011 | Co-management value and workloads | registry CCM CoManagementFlags | Info | |
@@ -74,6 +74,8 @@ Priority (accepted 2026-12-07, to be reviewed after the first real run). High: 0
 Medium: 001, 004, 005, 006, 009, 010, 017. Low: 008, 011, 013, 016. Same rule as the site checks: High stops
 management or a cutover, Medium needs cleanup or a decision, Low is a fact for planning.
 
+| SCT.DEV.018 | DNS points to this computer (Medium) | the computer's DNS name, DNS, its adapter addresses | Pass when DNS returns one of its addresses; Warning on a stale record; Investigate when the name does not resolve | |
+
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
 
@@ -86,6 +88,8 @@ A check that throws becomes an Investigate row; it never stops the run. Skipped 
 | DependentService | SCT.DEV.005 | Start type only, only for a Disabled service: BITS and wuauserv to Manual, Winmgmt and CryptSvc to Automatic |
 | HardwareInventory | SCT.DEV.006 | Asks the client to start a hardware inventory cycle |
 | ProvisioningMode | SCT.DEV.007 | Calls the client's SetClientProvisioningMode with false |
+| ClientCacheSize | SCT.DEV.008 | Sets the cache limit to `ClientCacheSizeMB` (applies when the client service next starts) |
+| RefreshComplianceState | (a change, no check) | Asks the client to resend its software update compliance state |
 
 ## Reinstalling the client (a change, only when named)
 
@@ -114,10 +118,10 @@ https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-
 
 ### What the classic client-health tool covers that this module does not yet
 
-Listed so the gap is visible; none is built: client cache size correction, client log size, a DNS record check,
-display and other driver checks, a required-updates share, the local client database check, a compliance state
-refresh, the Windows Update agent handler repair, a restart reminder for the user, and automatic client upgrade
-on every run.
+Built from that list: the cache size check and repair, the DNS record check, and the compliance state refresh
+(each repair only when named). Still not built, listed so the gap is visible: client log size, display and other
+driver checks, a required-updates share, the local client database check, the Windows Update agent handler
+repair, a restart reminder for the user, and running any of it automatically on every run.
 
 ## Removing the client (changes, each only when named)
 
@@ -159,6 +163,7 @@ edit that block, or leave it alone and pass `-SettingsPath file.json` holding on
 | Name | Default | Meaning |
 |---|---|---|
 | Repair | none | Repairs and changes allowed on every run. Read from the block at the top of the script only; a settings file cannot set it |
+| ClientCacheSizeMB | 0 | The cache limit clients should have. 0: report it, judge nothing |
 | MinimumClientVersion | empty | Empty: report the version, judge nothing |
 | MaxHardwareInventoryDays | 10 | The classic client-health tool's default |
 | MinFreeDiskGB | 10 | The classic client-health tool's default |

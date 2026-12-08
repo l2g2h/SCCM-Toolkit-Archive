@@ -19,6 +19,7 @@ Describe 'SccmToolkit.Device' {
             if ($ClassName -eq 'InventoryActionStatus') { return [pscustomobject]@{ LastCycleStartedDate = (Get-Date).AddDays(-2) } }
             if ($ClassName -eq 'CacheConfig') { return [pscustomobject]@{ Size = 5120; Location = 'C:\Windows\ccmcache' } }
             if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ DeviceID = 'C:'; FreeSpace = 64GB } }
+            if ($ClassName -eq 'Win32_NetworkAdapterConfiguration') { return [pscustomobject]@{ IPAddress = @('10.0.0.25') } }
         }
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
             if ($Name -eq 'ProvisioningMode') { return 'false' }
@@ -40,14 +41,18 @@ Describe 'SccmToolkit.Device' {
         Mock -ModuleName SccmToolkit.Device Send-SctDeviceWebRequest { $global:SctDevTestCalls += "Post $Uri" }
         Mock -ModuleName SccmToolkit.Device Start-SctDeviceProcess { $global:SctDevTestCalls += "Run $ArgumentList"; 0 }
         Mock -ModuleName SccmToolkit.Device Wait-SctDevice { }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceHostName { 'pc001.contoso.com' }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceDnsAddress { '10.0.0.25' }
+        Mock -ModuleName SccmToolkit.Device Set-SctDeviceCacheSize { $global:SctDevTestCalls += "Cache $SizeMB" }
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceComplianceRefresh { $global:SctDevTestCalls += 'Refresh' }
         Mock -ModuleName SccmToolkit.Device Remove-SctDeviceItem { $global:SctDevTestCalls += "Delete $Path" }
     }
     AfterAll { Remove-Variable -Name SctDevTestCalls -Scope Global -ErrorAction SilentlyContinue }
 
-    It 'lists 17 checks, 5 repairs and 5 changes, each tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 17
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 5
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 5
+    It 'lists 18 checks, 6 repairs and 6 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 18
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 6
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 6
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
         (Test-SctDeviceClientService).Priority | Should -Be 'High'
         $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
@@ -55,7 +60,7 @@ Describe 'SccmToolkit.Device' {
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 17
+        $rows.Count | Should -Be 18
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -281,6 +286,29 @@ Describe 'SccmToolkit.Device' {
     }
     It 'refuses ReinstallClient together with RemoveClient' {
         { Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient, RemoveClient } | Should -Throw
+    }
+    It 'warns on a stale DNS record and asks for a look when the name does not resolve' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceDnsAddress { '10.0.0.99' }
+        (Test-SctDeviceDnsRecord).Status | Should -Be 'Warning'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceDnsAddress { throw 'No such host is known' }
+        (Test-SctDeviceDnsRecord).Status | Should -Be 'Investigate'
+    }
+    It 'judges the cache size only when one is expected, and sets it only when the repair is named' {
+        (Test-SctDeviceClientCache).Status | Should -Be 'Info'
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("sctdev" + [guid]::NewGuid().ToString('N') + '.json')
+        Set-Content -LiteralPath $file -Value (@{ ClientCacheSizeMB = 10240 } | ConvertTo-Json)
+        $rows = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file)
+        @($rows | Where-Object { $_.Id -eq 'SCT.DEV.008' })[0].Status | Should -Be 'Warning'
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -SettingsPath $file -Repair ClientCacheSize -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Cache 10240'
+        Remove-Item -LiteralPath $file -Force
+    }
+    It 'refreshes the compliance state only when named' {
+        $null = @(Invoke-SctDeviceCheck -NoSave -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RefreshComplianceState -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Refresh'
     }
     It 'refuses an unknown repair name' {
         { Invoke-SctDeviceCheck -NoSave -Repair Everything } | Should -Throw

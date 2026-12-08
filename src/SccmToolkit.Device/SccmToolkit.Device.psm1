@@ -27,6 +27,7 @@ $script:SctDeviceDefault = [ordered]@{
     MaxHardwareInventoryDays = 10    # warn when the last hardware inventory is older (classic client-health default)
     MinFreeDiskGB            = 10    # warn when the system drive has less free space (classic client-health default)
     CertificateWarningDays   = 30    # warn when a management certificate expires within this many days
+    ClientCacheSizeMB        = 0     # the cache limit clients should have, in MB. 0 = report the size, judge nothing.
     RemovalTimeoutMinutes    = 15    # how long RemoveClient waits for the client service to disappear
     ClientSetupPath          = ''    # where ReinstallClient finds ccmsetup.exe: a folder or the full path, e.g. '\server\SMS_CON\Client'.
                                      # Empty = use %windir%\ccmsetup\ccmsetup.exe if a previous install left it; otherwise refuse.
@@ -62,6 +63,7 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.015'; Command = 'Test-SctDeviceUpdateSource';       Area = 'Ready to remove the client'; Priority = 'High' }
     [pscustomobject]@{ Id = 'SCT.DEV.016'; Command = 'Test-SctDeviceIntuneExtension';    Area = 'Ready to remove the client'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.017'; Command = 'Test-SctDeviceClientRemnant';      Area = 'Ready to remove the client'; Priority = 'Medium' }
+    [pscustomobject]@{ Id = 'SCT.DEV.018'; Command = 'Test-SctDeviceDnsRecord';          Area = 'Client health'; Priority = 'Medium' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -83,6 +85,8 @@ $script:SctDeviceRepairTable = @(
     [pscustomobject]@{ Name = 'DependentService';  Kind = 'Repair'; CheckId = 'SCT.DEV.005'; Command = 'Repair-SctDeviceDependentService';  Does = 'Takes BITS, Windows Update, WMI and Cryptographic Services out of the Disabled state.' }
     [pscustomobject]@{ Name = 'HardwareInventory'; Kind = 'Repair'; CheckId = 'SCT.DEV.006'; Command = 'Repair-SctDeviceHardwareInventory'; Does = 'Asks the client to run a hardware inventory cycle now.' }
     [pscustomobject]@{ Name = 'ProvisioningMode';  Kind = 'Repair'; CheckId = 'SCT.DEV.007'; Command = 'Repair-SctDeviceProvisioningMode';  Does = 'Takes the client out of provisioning mode.' }
+    [pscustomobject]@{ Name = 'ClientCacheSize';   Kind = 'Repair'; CheckId = 'SCT.DEV.008'; Command = 'Repair-SctDeviceClientCacheSize';   Does = 'Sets the client cache limit to ClientCacheSizeMB.' }
+    [pscustomobject]@{ Name = 'RefreshComplianceState'; Kind = 'Change'; CheckId = 'SCT.DEV.002'; Command = 'Update-SctDeviceComplianceState'; Does = 'Asks the client to send its full software update compliance state to the site again.' }
     # Kind 'Change': removes something for good. Same rule (must be named), but the step itself decides whether it
     # applies, because "the client is installed" is a fact, not a fault.
     [pscustomobject]@{ Name = 'ReinstallClient';          Kind = 'Change'; CheckId = 'SCT.DEV.001'; Command = 'Install-SctDeviceClient';           Does = 'Runs ccmsetup.exe to install or reinstall the client when it is missing, its service will not run, or it is below MinimumClientVersion.' }
@@ -207,6 +211,47 @@ function Invoke-SctDeviceClientMethod {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string] $MethodName, [hashtable] $Arguments)
     Invoke-CimMethod -Namespace 'root\ccm' -ClassName 'SMS_Client' -MethodName $MethodName -Arguments $Arguments -ErrorAction Stop
+}
+
+function Set-SctDeviceCacheSize {
+    <#
+    .SYNOPSIS
+    Sets the client cache limit in MB. Used by the repair ClientCacheSize only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][int] $SizeMB)
+    Get-CimInstance -Namespace 'root\ccm\SoftMgmtAgent' -ClassName 'CacheConfig' -ErrorAction Stop | Set-CimInstance -Property @{ Size = [uint32]$SizeMB } -ErrorAction Stop
+}
+
+function Invoke-SctDeviceComplianceRefresh {
+    <#
+    .SYNOPSIS
+    Calls the client's RefreshServerComplianceState. Used by the change RefreshComplianceState only.
+    #>
+    [CmdletBinding()]
+    param()
+    $store = New-Object -ComObject 'Microsoft.CCM.UpdatesStore' -ErrorAction Stop
+    $store.RefreshServerComplianceState()
+}
+
+function Get-SctDeviceHostName {
+    <#
+    .SYNOPSIS
+    Returns this computer's full DNS name.
+    #>
+    [CmdletBinding()]
+    param()
+    [System.Net.Dns]::GetHostEntry('').HostName
+}
+
+function Get-SctDeviceDnsAddress {
+    <#
+    .SYNOPSIS
+    Returns the addresses DNS gives for a name, as text. Throws when the name does not resolve.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Name)
+    [System.Net.Dns]::GetHostAddresses($Name) | ForEach-Object { $_.IPAddressToString }
 }
 
 function Start-SctDeviceProcess {
@@ -590,10 +635,12 @@ function Test-SctDeviceClientCache {
     SCT.DEV.008. How large is the client cache and where is it?
     .DESCRIPTION
     READS: WMI root\ccm\SoftMgmtAgent, class CacheConfig (Size in MB, Location).
-    DECIDES: Skipped when no client. Info always: a fact for planning, nothing judged.
-    WHY: the cache folder is disk space that comes back when the client is removed.
+    DECIDES: Skipped when no client. With ClientCacheSizeMB at 0: Info, a fact for planning. With it set: Pass when
+    the limit equals it, Warning when it differs.
+    WHY: the cache folder is disk space that comes back when the client is removed; while clients stay, a cache
+    that is too small makes large deployments fail.
     .NOTES
-    Not yet run on a real device.
+    Repair: ClientCacheSize (only when named). Not yet run on a real device.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/manage/manage-clients#BKMK_ClientCache
     #>
@@ -606,7 +653,14 @@ function Test-SctDeviceClientCache {
     if ($cache.Count -eq 0) {
         return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Summary 'The client did not report its cache settings.'
     }
-    $data = [pscustomobject]@{ SizeMB = $cache[0].Size; Location = "$($cache[0].Location)" }
+    $want = [int]$Setting['ClientCacheSizeMB']
+    $data = [pscustomobject]@{ SizeMB = $cache[0].Size; Location = "$($cache[0].Location)"; ExpectedMB = $want }
+    if ($want -gt 0 -and [int]$cache[0].Size -ne $want) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Cache limit is $($cache[0].Size) MB; $want MB is expected."
+    }
+    if ($want -gt 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "Cache limit is $want MB, as expected."
+    }
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data $data -Summary "Cache limit $($cache[0].Size) MB at $($cache[0].Location)."
 }
 
@@ -882,6 +936,48 @@ function Test-SctDeviceIntuneExtension {
     New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data ([pscustomobject]@{ Installed = $true; Status = $svc.Status }) -Summary "The Intune Management Extension is installed, service $($svc.Status)."
 }
 
+function Test-SctDeviceDnsRecord {
+    <#
+    .SYNOPSIS
+    SCT.DEV.018. Does DNS point this computer's name at an address the computer really has?
+    .DESCRIPTION
+    READS: the computer's full DNS name; the addresses DNS returns for it; the addresses of its enabled network
+    adapters (WMI root\cimv2, Win32_NetworkAdapterConfiguration).
+    DECIDES: Pass when DNS returns at least one address the computer has. Warning when it returns only other
+    addresses (a stale record). Investigate when the name does not resolve or no adapter address is found.
+    WHY: client push, remote tools and wake-up reach a device by name; a stale DNS record sends them to another
+    machine. The classic client-health tools check the same thing.
+    .NOTES
+    Report only. On a device that is off the corporate network or on VPN a mismatch can be normal. Addresses are
+    in the result: keep results out of public places. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-site-systems-and-clients
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.018'; $name = 'DNS points to this computer'
+    $src = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/plan-for-site-systems-and-clients'
+    $fqdn = "$(Get-SctDeviceHostName)"
+    $own = New-Object System.Collections.Generic.List[string]
+    foreach ($adapter in @(Get-SctDeviceCim -Namespace 'root\cimv2' -ClassName 'Win32_NetworkAdapterConfiguration' -Filter 'IPEnabled=TRUE')) {
+        foreach ($ip in @($adapter.IPAddress)) { if ($ip) { $own.Add("$ip") } }
+    }
+    $dns = @()
+    try { $dns = @(Get-SctDeviceDnsAddress -Name $fqdn) }
+    catch {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Data ([pscustomobject]@{ Name = $fqdn; DnsAddresses = @(); OwnAddresses = $own.ToArray() }) -Summary "The name $fqdn does not resolve in DNS: $($_.Exception.Message)"
+    }
+    $data = [pscustomobject]@{ Name = $fqdn; DnsAddresses = $dns; OwnAddresses = $own.ToArray() }
+    if ($own.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Data $data -Summary 'No address of an enabled network adapter was found.'
+    }
+    $match = @($dns | Where-Object { $own.Contains("$_") })
+    if ($match.Count -gt 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "DNS returns an address of this computer for $fqdn."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "DNS returns $($dns -join ', ') for $fqdn; this computer has $($own.ToArray() -join ', ')."
+}
+
 function Get-SctDeviceRemnantList {
     <#
     .SYNOPSIS
@@ -1033,6 +1129,46 @@ function Repair-SctDeviceProvisioningMode {
     if ($PSCmdlet.ShouldProcess('Configuration Manager client', 'Leave provisioning mode')) {
         Invoke-SctDeviceClientMethod -MethodName 'SetClientProvisioningMode' -Arguments @{ bEnable = $false } | Out-Null
         'Client taken out of provisioning mode.'
+    }
+}
+
+function Repair-SctDeviceClientCacheSize {
+    <#
+    .SYNOPSIS
+    Repair ClientCacheSize: sets the client cache limit to the setting ClientCacheSizeMB.
+    .DESCRIPTION
+    CHANGES: the Size of the client's CacheConfig. Belongs to check SCT.DEV.008. Does nothing when
+    ClientCacheSizeMB is 0.
+    .NOTES
+    The client reads the new limit when its service next starts; this repair does not restart the service.
+    Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $want = [int]$Setting['ClientCacheSizeMB']
+    if ($want -le 0) { return 'ClientCacheSizeMB is not set; nothing to change.' }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client cache', "Set the limit to $want MB")) {
+        Set-SctDeviceCacheSize -SizeMB $want
+        "Cache limit set to $want MB; it applies when the client service next starts."
+    }
+}
+
+function Update-SctDeviceComplianceState {
+    <#
+    .SYNOPSIS
+    Change RefreshComplianceState: asks the client to send its full software update compliance state again.
+    .DESCRIPTION
+    CHANGES: nothing is configured; the client resends its update compliance to the site. Does nothing when the
+    client is not installed. The classic client-health tools do this on a schedule; here it runs only when named.
+    .NOTES
+    Not yet run on a real device.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    if (-not (Test-SctDeviceClientPresent)) { return 'The client is not installed; nothing to refresh.' }
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client', 'Resend software update compliance state')) {
+        Invoke-SctDeviceComplianceRefresh
+        'Compliance state refresh requested.'
     }
 }
 
@@ -1333,7 +1469,8 @@ function Invoke-SctDeviceCheck {
         }
         else {
             try {
-                if ($def.Kind -eq 'Change') { $out = @(& $def.Command -Setting $setting) } else { $out = @(& $def.Command) }
+                $takesSetting = (Get-Command $def.Command).Parameters.ContainsKey('Setting')
+                if ($takesSetting) { $out = @(& $def.Command -Setting $setting) } else { $out = @(& $def.Command) }
                 if ($WhatIfPreference) { $entry.Outcome = 'WhatIf'; $entry.Message = $def.Does }
                 elseif ($out.Count -eq 0) { $entry.Outcome = 'Declined'; $entry.Message = 'Nothing was changed.' }
                 else {

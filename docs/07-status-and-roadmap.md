@@ -81,6 +81,11 @@ In rough order. Each item is decided with the maintainer before it is built.
 **Reporting**
 
 11. A Word report, if wanted, through the shared exporter in the maintainer's Maester fork.
+12. Site results inside Maester. Built 2026-12-08 as a draft: the pack `maester-pack/configmgr-site` shows an imported `results.json` as Maester tests, generated from the module's check list (`tools/Build-SctMaesterPack.ps1`). Not run with a real site's results. Still to come, in this order:
+    - The maintainer accepts or changes the proposed UserImpact and ImplementationCost per check; they then go into the generator.
+    - **Review after the first live runs** (maintainer, 2026-12-08): how the toolkit's status words and priorities map onto Maester's result and severity is to be dialled in once real results have been seen.
+    - A live connector, so Maester reads the site itself. This needs the site module to be installable where Maester runs, which means publishing it to the PowerShell Gallery. The Gallery is free; it needs an account, an API key and a manifest with a version, description, author and licence link; no code-signing certificate is required. The maintainer publishes; the key is never stored in this repository.
+    - Listing both packs on the Maester Packs index (a repository admin signs in at packs.maester.cloud and picks the pack folder; it needs a GitHub release).
 
 ## How to move an item from "not proven" to "proven"
 

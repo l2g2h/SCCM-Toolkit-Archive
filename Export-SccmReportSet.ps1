@@ -11,13 +11,26 @@ WHAT IT DOES, in numbered steps shown on screen:
   5. Writes the Word document (Assessment.docx) unless -NoWord is given.
   6. Writes index.html: the counts, the findings that need attention, and a link to each of the files above.
 
+THREE SCENARIOS (the maintainer's decision, 2026-12-08: different engagements need different reports):
+  Site          a Configuration Manager assessment alone. Needs -ResultPath.
+  CoManagement  the site AND Intune, for an organisation that is co-managed or moving. Needs -ResultPath and
+                -PackResultPath. Adds the side-by-side page (combined.html) and the Intune page (intune.html).
+  Intune        Intune and Microsoft Entra alone, for an organisation that has left Configuration Manager.
+                Needs -PackResultPath. Writes the Intune page and, when given, the device report. No site pages
+                and no Word document (the Word document is built from site checks).
+Without -Scenario the script picks one from the files you give: both = CoManagement, only -ResultPath = Site,
+only -PackResultPath = Intune. This is a first version; docs/17-report-scenarios.md says what is to be reviewed.
+
 WHAT IT CHANGES: nothing on a site, tenant or device. It reads result files and writes the report folder.
 
 All files hold server names, the site code, account and computer names from the runs. Keep the folder out of
 public places.
 
+.PARAMETER Scenario
+Site, CoManagement or Intune (see above). Optional: picked from the files given when left out.
+
 .PARAMETER ResultPath
-The results.json of a site assessment run.
+The results.json of a site assessment run. Needed for Site and CoManagement.
 
 .PARAMETER Path
 Folder to write the report set to. Default: a folder "report" next to the results file.
@@ -51,8 +64,9 @@ DRAFT: first version, for the maintainer to try. Built from made-up data; not ye
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string] $ResultPath,
+    [string] $ResultPath,
     [string] $Path,
+    [ValidateSet('Site', 'CoManagement', 'Intune')][string] $Scenario,
     [string] $PackResultPath,
     [string] $DeviceResultPath,
     [string] $Title = 'Configuration Manager assessment',
@@ -66,15 +80,77 @@ $ErrorActionPreference = 'Stop'
 
 function Write-Step { param([string] $Text) Write-Host $Text }
 
-if (-not (Test-Path -LiteralPath $ResultPath)) { throw "Results file not found: $ResultPath" }
-$ResultPath = (Resolve-Path -LiteralPath $ResultPath).Path
-if (-not $Path) { $Path = Join-Path (Split-Path -Path $ResultPath -Parent) 'report' }
+# ---- Which scenario? -------------------------------------------------------------------------------------
+if (-not $Scenario) {
+    if ($ResultPath -and $PackResultPath) { $Scenario = 'CoManagement' }
+    elseif ($ResultPath) { $Scenario = 'Site' }
+    elseif ($PackResultPath) { $Scenario = 'Intune' }
+    else { throw 'Give -ResultPath (a site run), -PackResultPath (an Intune pack run), or both.' }
+}
+if ($Scenario -in @('Site', 'CoManagement') -and -not $ResultPath) { throw "Scenario $Scenario needs -ResultPath: the results.json of a site assessment run." }
+if ($Scenario -in @('CoManagement', 'Intune') -and -not $PackResultPath) { throw "Scenario $Scenario needs -PackResultPath: the results.json of an Intune pack run." }
+if ($ResultPath -and $Scenario -ne 'Intune') {
+    if (-not (Test-Path -LiteralPath $ResultPath)) { throw "Results file not found: $ResultPath" }
+    $ResultPath = (Resolve-Path -LiteralPath $ResultPath).Path
+}
+if ($PackResultPath -and $Scenario -ne 'Site') {
+    if (-not (Test-Path -LiteralPath $PackResultPath)) { throw "Pack results file not found: $PackResultPath" }
+    $PackResultPath = (Resolve-Path -LiteralPath $PackResultPath).Path
+}
+if ($Scenario -eq 'Site') { $PackResultPath = '' }
+$anchor = $ResultPath
+if ($Scenario -eq 'Intune') { $anchor = $PackResultPath }
+if (-not $Path) { $Path = Join-Path (Split-Path -Path $anchor -Parent) 'report' }
 if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
 $Path = (Resolve-Path -LiteralPath $Path).Path
 
 Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit\SccmToolkit.psd1') -Force
 $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
 $files = New-Object System.Collections.Generic.List[object]
+Write-Step "Scenario: $Scenario"
+
+# ---- Scenario Intune: no site. Its own short path through the script. --------------------------------------
+if ($Scenario -eq 'Intune') {
+    if ($Title -eq 'Configuration Manager assessment') { $Title = 'Intune and Microsoft Entra readiness' }
+    Write-Step '[1/3] Intune page'
+    Export-SctIntuneReport -PackResultPath $PackResultPath -Path (Join-Path $Path 'intune.html') -Title $Title | Out-Null
+    $files.Add([pscustomobject]@{ File = 'intune.html'; Text = 'Intune and Microsoft Entra'; About = 'Every test of the Maester pack, the ones that need attention first.' })
+    Write-Step '[2/3] Device report'
+    if ($DeviceResultPath) {
+        if (-not (Test-Path -LiteralPath $DeviceResultPath)) { throw "Device results folder not found: $DeviceResultPath" }
+        Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Device\SccmToolkit.Device.psd1') -Force
+        $deviceReport = Export-SctDeviceReport -Path $DeviceResultPath -OutputPath $Path
+        $files.Add([pscustomobject]@{ File = 'devices.html'; Text = 'Devices'; About = "$($deviceReport.Devices) device(s): a line per device, a count per check. The same as data: devices.csv." })
+    }
+    else { Write-Step '      skipped: no -DeviceResultPath given' }
+    Write-Step '[3/3] Summary page'
+    $pack = @([System.IO.File]::ReadAllText($PackResultPath) | ConvertFrom-Json)
+    $pack = @($pack | ForEach-Object { $_ } | Where-Object { "$($_.Id)" -notmatch '^MP\.CMMIG\.9\d+$' })
+    $b = New-Object System.Text.StringBuilder
+    [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>")
+    [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b;max-width:70rem}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Failed,.Error{color:#a4262c;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped,.NotRun{color:#005a9e;font-weight:600}.Passed{color:#0b6a0b}.note{color:#555;font-size:.85rem}ul.files li{margin:.4rem 0}</style></head><body>')
+    [void]$b.AppendLine("<h1>$(& $encode $Title)</h1>")
+    $line = "Written $((Get-Date).ToString('yyyy-MM-dd HH:mm'))."
+    if ($PreparedFor) { $line = "Prepared for $(& $encode $PreparedFor). $line" }
+    if ($PreparedBy) { $line = "$line Prepared by $(& $encode $PreparedBy)." }
+    [void]$b.AppendLine("<p class=`"note`">$line Scenario: Intune and Microsoft Entra alone, no Configuration Manager site. Read-only: nothing was changed.</p>")
+    [void]$b.Append('<p class="tiles">')
+    foreach ($status in @('Failed', 'Investigate', 'Error', 'Skipped', 'NotRun', 'Passed')) {
+        $n = @($pack | Where-Object { [string]$_.Result -eq $status }).Count
+        if ($n -gt 0) { [void]$b.Append("<span class=`"$status`">${status}: $n</span>") }
+    }
+    [void]$b.AppendLine('</p>')
+    [void]$b.AppendLine('<h2>The reports in this folder</h2><ul class="files">')
+    foreach ($f in $files) { [void]$b.AppendLine("<li><a href=`"$($f.File)`">$(& $encode $f.Text)</a>: $(& $encode $f.About)</li>") }
+    [void]$b.AppendLine('</ul>')
+    [void]$b.AppendLine('<p class="note">No Word document in this scenario yet: it is built from site checks. None of the Intune tests has yet been proven against a production tenant.</p>')
+    [void]$b.AppendLine('</body></html>')
+    $index = Join-Path $Path 'index.html'
+    [System.IO.File]::WriteAllText($index, $b.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Step "Report set: $Path"
+    Write-Step "Open:       $index"
+    return [pscustomobject]@{ Folder = $Path; Index = $index; Scenario = $Scenario; Files = @($files | ForEach-Object { $_.File }) }
+}
 
 Write-Step '[1/6] Reading the site results'
 $rows = @(Import-SctResult -Path $ResultPath)
@@ -92,7 +168,11 @@ if ($PackResultPath) {
     Export-SctCombinedReport -SiteResultPath $ResultPath -PackResultPath $PackResultPath -Path (Join-Path $Path 'combined.html') | Out-Null
     $files.Add([pscustomobject]@{ File = 'combined.html'; Text = 'Site and Intune side by side'; About = 'The topics where a site check and an Intune test answer the same question, then both lists.' })
 }
-else { Write-Step '      skipped: no -PackResultPath given' }
+else { Write-Step '      skipped: scenario Site (no Intune results)' }
+if ($PackResultPath) {
+    Export-SctIntuneReport -PackResultPath $PackResultPath -Path (Join-Path $Path 'intune.html') | Out-Null
+    $files.Add([pscustomobject]@{ File = 'intune.html'; Text = 'Intune and Microsoft Entra'; About = 'Every test of the Maester pack on its own page, the ones that need attention first.' })
+}
 
 Write-Step '[4/6] Device report'
 $deviceCount = $null
@@ -129,7 +209,7 @@ $line = "Written $((Get-Date).ToString('yyyy-MM-dd HH:mm'))."
 if ($siteCodes.Count -gt 0) { $line = "Site $(& $encode ($siteCodes -join ', ')). $line" }
 if ($PreparedFor) { $line = "Prepared for $(& $encode $PreparedFor). $line" }
 if ($PreparedBy) { $line = "$line Prepared by $(& $encode $PreparedBy)." }
-[void]$b.AppendLine("<p class=`"note`">$line Read-only assessment: nothing was changed.</p>")
+[void]$b.AppendLine("<p class=`"note`">$line Scenario: $Scenario. Read-only assessment: nothing was changed.</p>")
 [void]$b.Append('<p class="tiles">')
 foreach ($s in $order) {
     $n = @($rows | Where-Object { [string]$_.Status -eq $s }).Count
@@ -156,4 +236,4 @@ $index = Join-Path $Path 'index.html'
 
 Write-Step "Report set: $Path"
 Write-Step "Open:       $index"
-[pscustomobject]@{ Folder = $Path; Index = $index; Files = @($files | ForEach-Object { $_.File }) }
+[pscustomobject]@{ Folder = $Path; Index = $index; Scenario = $Scenario; Files = @($files | ForEach-Object { $_.File }) }

@@ -4547,6 +4547,122 @@ function Export-SctCombinedReport {
 
 # Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
 # Get-SctWorstStatus, Get-SctRowValue) are left out on purpose.
+function Export-SctIntuneReport {
+    <#
+    .SYNOPSIS
+    Writes one HTML page from the Maester pack's results: the Intune and Microsoft Entra side alone.
+
+    .DESCRIPTION
+    WHO IT IS FOR: the third reporting scenario the maintainer named on 2026-12-08: an organisation that has
+    finished moving off Configuration Manager, or wants the Microsoft 365 side without a site. (The other two:
+    a site alone, Export-SctHtmlReport; site and Intune together while co-managed, Export-SctCombinedReport.)
+
+    READS: the results.json that Invoke-CmMigrationPack.ps1 writes (rows with Id, Title, Result, Severity,
+    Detail). Rows MP.CMMIG.9xxx (imported site checks) are left out: this page is about the tenant.
+
+    THE PAGE: counts per result; "What needs attention" (Failed, then Investigate, most severe first); then every
+    test under its theme. Maester's own words are kept: Passed, Failed, Investigate, Skipped, Error, NotRun.
+    No score is calculated.
+
+    .PARAMETER PackResultPath
+    The pack run's results.json.
+
+    .PARAMETER Path
+    The HTML file to write.
+
+    .PARAMETER Title
+    The page's heading.
+
+    .EXAMPLE
+    Export-SctIntuneReport -PackResultPath .\Output\20261208-130000\results.json -Path .\intune.html
+
+    .OUTPUTS
+    The file written.
+
+    .NOTES
+    First version, built to be changed once real runs have been seen (docs/17-report-scenarios.md).
+    Not yet run on the results of a real tenant.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $PackResultPath,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [string] $Title = 'Intune and Microsoft Entra readiness'
+    )
+    $packFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackResultPath)
+    if (-not (Test-Path -LiteralPath $packFile)) { throw "Pack results file not found: $packFile" }
+    $pack = @([System.IO.File]::ReadAllText($packFile) | ConvertFrom-Json)
+    # ConvertFrom-Json hands a top-level list back as one object in Windows PowerShell 5.1; flatten it.
+    $pack = @($pack | ForEach-Object { $_ })
+    $pack = @($pack | Where-Object { "$($_.Id)" -notmatch '^MP\.CMMIG\.9\d+$' })
+
+    $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+    $plain = { param($text) ((& $encode (([string]$text) -replace '\*\*', '')) -replace "`r?`n", '<br>') }
+    $resultRank = @{ Failed = 0; Investigate = 1; Error = 2; Skipped = 3; NotRun = 4; Passed = 5 }
+    $severityRank = @{ Critical = 0; High = 1; Medium = 2; Low = 3; Info = 4 }
+    $rankOf = { param($table, $key) if ($table.ContainsKey([string]$key)) { $table[[string]$key] } else { 9 } }
+    # The pack's themes, by the first digit of the test number (its README has the same table).
+    $themes = @(
+        [pscustomobject]@{ Digit = '1'; Name = 'Can Windows devices enrol' }
+        [pscustomobject]@{ Digit = '2'; Name = 'Co-management as Intune sees it' }
+        [pscustomobject]@{ Digit = '3'; Name = 'Join state and identity' }
+        [pscustomobject]@{ Digit = '4'; Name = 'Does Intune hold a replacement for what the site did' }
+    )
+
+    $b = New-Object System.Text.StringBuilder
+    [void]$b.AppendLine('<!DOCTYPE html>')
+    [void]$b.AppendLine('<html lang="en"><head><meta charset="utf-8">')
+    [void]$b.AppendLine("<title>$(& $encode $Title)</title>")
+    [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Failed,.Error{color:#a4262c;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped,.NotRun{color:#005a9e;font-weight:600}.Passed{color:#0b6a0b}.note{color:#555;font-size:.85rem}.id{color:#555;font-size:.8rem}</style>')
+    [void]$b.AppendLine('</head><body>')
+    [void]$b.AppendLine("<h1>$(& $encode $Title)</h1>")
+    [void]$b.AppendLine("<p class=`"note`">What Intune and Microsoft Entra ID show, from one read-only run of the Maester pack. $($pack.Count) tests. Nothing was changed.</p>")
+    [void]$b.Append('<p class="tiles">')
+    foreach ($status in @('Failed', 'Investigate', 'Error', 'Skipped', 'NotRun', 'Passed')) {
+        $count = @($pack | Where-Object { [string]$_.Result -eq $status }).Count
+        if ($count -gt 0 -or $status -in @('Failed', 'Investigate', 'Passed')) { [void]$b.Append("<span class=`"$status`">${status}: $count</span>") }
+    }
+    [void]$b.AppendLine('</p>')
+
+    [void]$b.AppendLine('<h2>What needs attention</h2>')
+    $attention = @($pack | Where-Object { [string]$_.Result -in @('Failed', 'Investigate', 'Error') } |
+            Sort-Object -Property @{ Expression = { & $rankOf $resultRank $_.Result } }, @{ Expression = { & $rankOf $severityRank $_.Severity } }, @{ Expression = { [string]$_.Id } })
+    if ($attention.Count -eq 0) { [void]$b.AppendLine('<p>No test ended as Failed, Investigate or Error.</p>') }
+    else {
+        [void]$b.AppendLine('<p class="note">Failed: the test read the tenant and found something to fix. Investigate: a person has to look, either because the answer depends on your plans or because the test could not read what it needed (the text says which).</p>')
+        [void]$b.AppendLine('<table><thead><tr><th>Result</th><th>Severity</th><th>Test</th><th>What was found</th></tr></thead><tbody>')
+        foreach ($row in $attention) {
+            [void]$b.AppendLine("<tr><td class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</td><td>$(& $encode $row.Severity)</td><td>$(& $encode $row.Title)<br><span class=`"id`">$(& $encode $row.Id)</span></td><td>$(& $plain $row.Detail)</td></tr>")
+        }
+        [void]$b.AppendLine('</tbody></table>')
+    }
+
+    foreach ($theme in $themes) {
+        $rows = @($pack | Where-Object { "$($_.Id)" -match ('^MP\.CMMIG\.' + $theme.Digit + '\d+$') } |
+                Sort-Object -Property @{ Expression = { & $rankOf $resultRank $_.Result } }, @{ Expression = { [string]$_.Id } })
+        if ($rows.Count -eq 0) { continue }
+        [void]$b.AppendLine("<h2>$(& $encode $theme.Name)</h2>")
+        [void]$b.AppendLine('<table><thead><tr><th>Result</th><th>Severity</th><th>Test</th><th>Detail</th><th>Id</th></tr></thead><tbody>')
+        foreach ($row in $rows) {
+            [void]$b.AppendLine("<tr><td class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</td><td>$(& $encode $row.Severity)</td><td>$(& $encode $row.Title)</td><td>$(& $plain $row.Detail)</td><td class=`"id`">$(& $encode $row.Id)</td></tr>")
+        }
+        [void]$b.AppendLine('</tbody></table>')
+    }
+    $other = @($pack | Where-Object { "$($_.Id)" -notmatch '^MP\.CMMIG\.[1-4]\d+$' })
+    if ($other.Count -gt 0) {
+        [void]$b.AppendLine('<h2>Other tests</h2><table><thead><tr><th>Result</th><th>Severity</th><th>Test</th><th>Detail</th><th>Id</th></tr></thead><tbody>')
+        foreach ($row in $other) {
+            [void]$b.AppendLine("<tr><td class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</td><td>$(& $encode $row.Severity)</td><td>$(& $encode $row.Title)</td><td>$(& $plain $row.Detail)</td><td class=`"id`">$(& $encode $row.Id)</td></tr>")
+        }
+        [void]$b.AppendLine('</tbody></table>')
+    }
+    [void]$b.AppendLine("<p class=`"note`">Generated $(& $encode ((Get-Date).ToString('yyyy-MM-dd HH:mm'))) by SccmToolkit $(& $encode $MyInvocation.MyCommand.Module.Version). This page names policies and counts devices of the tenant; keep it out of public places. None of these tests has yet been proven against a production tenant.</p>")
+    [void]$b.AppendLine('</body></html>')
+    $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    [System.IO.File]::WriteAllText($fullPath, $b.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    Get-Item -LiteralPath $fullPath
+}
+
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
@@ -4562,4 +4678,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory

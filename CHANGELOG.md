@@ -2,6 +2,18 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Reports for three scenarios: site module 0.15.0, pack 0.5.1 (unreleased, not yet used on real results)
+
+- `Export-SccmReportSet.ps1 -Scenario Site | CoManagement | Intune` (picked from the files given when left out).
+  The Intune scenario needs no site at all.
+- New `Export-SctIntuneReport`: one HTML page of the pack's Intune and Microsoft Entra results, findings first,
+  then every test under its theme.
+- Pack run script: `-IntuneOnly` runs the 31 Intune and Entra tests and leaves the imported site tests out.
+- Pack 0.5.1: the imported site tests carry their severity in the test itself (the check's priority), so
+  Maester's list of tests shows it before a run. A row that only informs therefore also shows that priority.
+- `docs/17-report-scenarios.md`: the scenarios, what the older tools' reports do, and twelve points to look at
+  again after more runs. Roadmap item 13.
+
 ## Pack 0.5.0: one pack; site module 0.14.2 (unreleased, not yet run against a tenant or with a real site's results)
 
 - **One pack, one code** (maintainer's decision): the draft second pack `maester-pack/configmgr-site` is gone. Its

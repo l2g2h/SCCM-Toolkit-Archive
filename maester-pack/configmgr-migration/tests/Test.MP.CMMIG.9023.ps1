@@ -10,6 +10,7 @@
         Feature = 'Security',
         Area = 'Site assessment',
         ResourceType = 'Site',
+        Severity = 'Medium',
         Service = 'None',
         Tag = ('ConfigMgrSite', 'SCT.SEC.003')
     )]
@@ -17,7 +18,5 @@
     [OutputType([bool])]
     param()
 
-    # Severity is given at run time (the check's priority, or Info for an information row): Maester lets the
-    # attribute's severity win over the row's, so a fixed one here would hide Info.
-    return Invoke-CmSiteImportedCheck -Id 'SCT.SEC.003' -Priority 'Medium'
+    return Invoke-CmSiteImportedCheck -Id 'SCT.SEC.003'
 }

@@ -19,6 +19,7 @@ Written so that someone who has never seen this project, including the maintaine
 | [13-word-export.md](13-word-export.md) | The Word document of an assessment, where its writer is copied from, and the rule that keeps the copies in step |
 | [14-update-scan-source.md](14-update-scan-source.md) | Windows Update scan source: what the device check reports and which Intune or Group Policy setting changes it |
 | [15-engagement-checklist.md](15-engagement-checklist.md) | Checklist for using the toolkit at a customer: what is safe today, before, during, after |
+| [17-report-scenarios.md](17-report-scenarios.md) | The three report sets (site, co-management, Intune alone), what the older tools do, and what to look at again after more runs |
 | [16-maester-packs-review.md](16-maester-packs-review.md) | What other Maester packs check for Intune and devices, and how they differ from the pack here |
 | [../maester-pack/configmgr-migration/README.md](../maester-pack/configmgr-migration/README.md) | The pack itself: its tests, how to run it, how it is built, how to add a test |
 

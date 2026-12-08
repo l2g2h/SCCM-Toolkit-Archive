@@ -26,14 +26,13 @@ Describe 'Imported site assessment tests in the Maester pack (generated)' {
         @($values | Sort-Object -Unique).Count | Should -Be $values.Count
         @($values | Where-Object { $_ -lt 9001 }).Count | Should -Be 0
     }
-    It 'passes each check''s priority to the helper, sets no fixed severity, and tags the check Id' {
+    It 'writes each check''s priority as the test''s severity and tags the check Id' {
         foreach ($check in $script:Checks) {
             $number = $script:Numbers.PSObject.Properties[$check.Id].Value
             $text = Get-Content -LiteralPath (Join-Path $script:PackTests ("Test.MP.CMMIG.{0}.ps1" -f $number)) -Raw
-            # Severity is set at run time: Maester lets a severity in the attribute win over the row's, which
-            # made Info rows show the check's priority (found by tests/SitePack.OfflineRun.ps1).
-            $text | Should -Not -Match "Severity = '"
-            $text | Should -Match ([regex]::Escape("Invoke-CmSiteImportedCheck -Id '$($check.Id)' -Priority '$($check.Priority)'"))
+            # Severity is fixed in the attribute so Maester's list of tests shows it (maintainer, 2026-12-08).
+            $text | Should -Match ("Severity = '{0}'" -f $check.Priority)
+            $text | Should -Match ([regex]::Escape("Invoke-CmSiteImportedCheck -Id '$($check.Id)'"))
             $text | Should -Match ([regex]::Escape("'$($check.Id)'"))
         }
     }

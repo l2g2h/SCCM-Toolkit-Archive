@@ -55,6 +55,11 @@ folder and otherwise end as Investigate ("could not run").
 .PARAMETER SiteOnly
 Run only the imported site tests. No sign-in and no tenant are needed: the tests read the results file.
 
+.PARAMETER IntuneOnly
+Run only the Intune and Microsoft Entra tests and leave the 56 imported site tests out of the run and of the
+results. For a tenant with no Configuration Manager site, or when no site assessment is at hand.
+Cannot be given together with -SiteOnly or -SiteResultsPath.
+
 .EXAMPLE
 .\Invoke-CmMigrationPack.ps1
 
@@ -64,6 +69,11 @@ Run only the imported site tests. No sign-in and no tenant are needed: the tests
 Shows a site assessment as Maester results (results.json, results.csv, summary.md). No sign-in.
 Maester's own HTML report is not written by this script yet: Maester only makes it for an installed pack,
 and how to install it for that purpose is the maintainer's open decision (see the pack's README).
+
+.EXAMPLE
+.\Invoke-CmMigrationPack.ps1 -IntuneOnly
+
+Runs the 31 Intune and Microsoft Entra tests and nothing else.
 
 .EXAMPLE
 .\Invoke-CmMigrationPack.ps1 -SiteResultsPath .\Output\20261208-090000\results.json
@@ -87,11 +97,13 @@ param(
     [switch] $SkipInstall,
     [switch] $Quiet,
     [string] $SiteResultsPath,
-    [switch] $SiteOnly
+    [switch] $SiteOnly,
+    [switch] $IntuneOnly
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+if ($IntuneOnly -and ($SiteOnly -or $SiteResultsPath)) { throw '-IntuneOnly leaves the site tests out; it cannot be combined with -SiteOnly or -SiteResultsPath.' }
 $started = Get-Date
 $detail = -not $Quiet          # passed as -Verbose: to the commands whose progress is worth seeing
 function Write-Step { param([string] $Text) Write-Host $Text }
@@ -198,13 +210,16 @@ if ($SiteResultsPath) {
     if (Test-Path -LiteralPath $localConfig) { $config += $localConfig }
     $config += [pscustomobject]@{ GlobalSettings = [pscustomobject]@{ 'ConfigMgrSite.ResultsPath' = $siteFile } }
 }
-elseif (-not (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'results.json'))) {
-    Write-Step '         No -SiteResultsPath and no results.json in this folder: the 56 imported site tests (9xxx) will end as Investigate ("could not run"). Give -SiteResultsPath to include a site assessment.'
+elseif (-not $IntuneOnly -and -not (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'results.json'))) {
+    Write-Step '         No -SiteResultsPath and no results.json in this folder: the 56 imported site tests (9xxx) will end as Investigate ("could not run"). Give -SiteResultsPath to include a site assessment, or -IntuneOnly to leave those tests out.'
 }
 $siteIds = @(Get-ChildItem -LiteralPath (Join-Path $packPath 'tests') -Filter 'Test.MP.CMMIG.9*.ps1' | ForEach-Object { $_.BaseName -replace '^Test\.', '' })
 $run = @{ Path = $packPath }
 if ($null -ne $config) { $run['Config'] = $config }
 if ($SiteOnly) { $run['Id'] = $siteIds }
+if ($IntuneOnly) {
+    $run['Id'] = @(Get-ChildItem -LiteralPath (Join-Path $packPath 'tests') -Filter 'Test.MP.CMMIG.*.ps1' | ForEach-Object { $_.BaseName -replace '^Test\.', '' } | Where-Object { $siteIds -notcontains $_ })
+}
 $rows = @(Invoke-MtTest @run -Verbose:$detail)
 foreach ($row in $rows) { Write-Host ('         {0,-12} {1,-15} {2}' -f $row.Result, $row.Id, $row.Title) }
 

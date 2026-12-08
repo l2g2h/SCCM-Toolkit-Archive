@@ -1,0 +1,1 @@
+{"@odata.context": "stub", "value": [{"skuId": "1", "skuPartNumber": "INTUNE_A", "capabilityStatus": "Enabled", "prepaidUnits": {"enabled": 10}, "servicePlans": [{"servicePlanName": "INTUNE_A", "servicePlanId": "c1ec4a95-1f05-45b3-a911-aa3fa01094f5", "provisioningStatus": "Success"}]}]}

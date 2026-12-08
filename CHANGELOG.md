@@ -9,6 +9,9 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   when the test runs.
 - `tests/SitePack.OfflineRun.ps1`: runs the pack inside Maester against a made-up results file and checks the
   mapping of every status. It found the fault above. The workflow runs it on every push.
+- `tests/IntunePack.OfflineRun.ps1` with made-up Graph answers in `tests/data/intune-pack`: runs the Intune pack
+  inside Maester three times (a configured tenant, an empty one, every read refused) and checks that nothing ends
+  as an error, that nothing to judge is Skipped, and that an unreadable tenant is Investigate. In the workflow.
 - `docs/16-maester-packs-review.md`: four more pack pages read.
 
 ## Site pack for Maester 0.1.0 (unreleased draft)

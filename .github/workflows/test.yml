@@ -91,3 +91,8 @@ jobs:
       - name: Run the site pack offline
         shell: pwsh
         run: ./tests/SitePack.OfflineRun.ps1 -MaesterModule "$env:RUNNER_TEMP/maester/powershell/Maester.psd1"
+      # Runs the Intune pack inside Maester against made-up Graph answers: a configured tenant, an empty one,
+      # and one where every read is refused. No sign-in and no network call to Graph.
+      - name: Run the Intune pack offline
+        shell: pwsh
+        run: ./tests/IntunePack.OfflineRun.ps1 -MaesterModule "$env:RUNNER_TEMP/maester/powershell/Maester.psd1"

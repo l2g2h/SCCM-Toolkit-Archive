@@ -55,6 +55,7 @@ One pack, one code (`CMMIG`), themes as number ranges:
 - **Ran and nothing configured = Failed.** No assigned Windows compliance policy, no update ring, no Autopilot profile and so on.
 - *Assigned* means at least one include assignment: All users, All devices or a group. An exclusion alone does not count. The result always says which.
 - The seven tests that run an existing Maester test show Maester's own verdict when it ran.
+- Checked on every push since 2026-12-08 by `tests/IntunePack.OfflineRun.ps1`: the whole pack runs inside Maester against made-up Graph answers (a configured tenant, an empty one, and one where every read is refused). That proves the plumbing and the verdict rules above; it does not prove any test against a real tenant.
 - Fixed in 0.4.0: a test with nothing to judge now really ends as Skipped. Before, the skip was caught by the test's own error handling and shown as Investigate ("could not run").
 - Not yet decided (0.4.0): whether a missing co-management settings policy (2005) should fail; whether hybrid joined devices (3005) are Investigate or Failed; a pass mark for Group Policy support (4015).
 - Not yet decided: tests that ran and found *devices or settings with a problem* (2003 broken clients, 2004 devices not syncing, 3002 stale objects, 1003 a restriction that blocks Windows) currently end as Investigate; tests with nothing to judge (no co-managed devices) are Skipped; count rows pass with severity Info.

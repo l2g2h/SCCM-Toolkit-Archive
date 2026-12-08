@@ -1,0 +1,54 @@
+# Unit tests for the Word export. Made-up Contoso rows; the document is opened as a ZIP and its XML is parsed.
+
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '..\src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    function Read-TestDocx {
+        param([string] $File)
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($File)
+        try {
+            $entry = $zip.GetEntry('word/document.xml')
+            $reader = New-Object System.IO.StreamReader($entry.Open())
+            try { $reader.ReadToEnd() } finally { $reader.Dispose() }
+        }
+        finally { $zip.Dispose() }
+    }
+    $script:Rows = @(
+        [pscustomobject]@{ Id = 'SCT.CLOUD.004'; Name = 'Clients talk over HTTPS or Enhanced HTTP'; Area = 'Cloud attach'; Priority = 'High'; Status = 'Fail'; Summary = 'Plain HTTP is allowed <and> Enhanced HTTP is off.'; SiteCode = 'CON'; Verified = $true }
+        [pscustomobject]@{ Id = 'SCT.SUP.003'; Name = 'Software update points use SSL'; Area = 'Software updates'; Priority = 'Medium'; Status = 'Warning'; Summary = 'One software update point does not use SSL.'; SiteCode = 'CON'; Verified = $false }
+        [pscustomobject]@{ Id = 'SCT.INV.001'; Name = 'Hierarchy'; Area = 'Site inventory'; Priority = 'Low'; Status = 'Info'; Summary = 'One primary site.'; SiteCode = 'CON'; Verified = $false }
+    )
+}
+
+Describe 'Export-SctWordReport' {
+    It 'writes a document that is valid XML, with the findings first and text escaped' {
+        $file = Join-Path $TestDrive 'assessment.docx'
+        $path = Export-SctWordReport -Result $script:Rows -Path $file -PreparedFor 'Contoso'
+        Test-Path -LiteralPath $path | Should -Be $true
+        $xml = Read-TestDocx -File $path
+        { [xml]$xml } | Should -Not -Throw
+        $xml | Should -Match 'Prepared for Contoso'
+        $xml | Should -Match 'Site CON'
+        $xml | Should -Match '(?s)What needs attention.*SCT\.CLOUD\.004.*SCT\.SUP\.003.*All checks by area'
+        $xml | Should -Match '&lt;and&gt;'
+        $xml | Should -Match '2 of 3 checks have not yet been confirmed'
+    }
+    It 'adds a devices part from a folder of device results' {
+        $devices = Join-Path $TestDrive 'devices'
+        $null = New-Item -ItemType Directory -Path $devices
+        [pscustomobject]@{ ComputerName = 'PC001'; RanAt = '2026-12-07T10:00:00'; Results = @([pscustomobject]@{ Id = 'SCT.DEV.002'; Name = 'Client service'; Status = 'Fail'; Summary = 'Stopped.' }) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $devices 'PC001.json')
+        $path = Export-SctWordReport -Result $script:Rows -Path (Join-Path $TestDrive 'with-devices.docx') -DeviceResultPath $devices
+        $xml = Read-TestDocx -File $path
+        { [xml]$xml } | Should -Not -Throw
+        $xml | Should -Match '(?s)Devices.*PC001.*SCT\.DEV\.002'
+    }
+    It 'reads a results file and copes with a run that has no findings' {
+        $json = Join-Path $TestDrive 'results.json'
+        @($script:Rows | Where-Object { $_.Status -eq 'Info' }) | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $json
+        $path = Export-SctWordReport -ResultPath $json -Path (Join-Path $TestDrive 'clean.docx')
+        (Read-TestDocx -File $path) | Should -Match 'No check ended in Fail or Warning'
+    }
+    It 'names the source commit of the vendored Word writer' {
+        (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\SccmToolkit.Word\SctWordWriter.ps1') -Raw) | Should -Match 'Commit:\s+[0-9a-f]{7}'
+    }
+}

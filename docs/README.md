@@ -16,6 +16,7 @@ Written so that someone who has never seen this project, including the maintaine
 | [10-device-checks.md](10-device-checks.md) | The device module: 16 checks, five repairs that run only when named, settings, results, and files for Intune, Configuration Manager and Group Policy |
 | [11-walkthrough.md](11-walkthrough.md) | Start to finish for the device module: one PC, repairs, files for Intune, Configuration Manager and Group Policy, gathering results, removal. With click paths |
 | [12-lab-test-plan.md](12-lab-test-plan.md) | Copy-and-paste test plan for a throwaway lab: what to run, what to look for, what to keep |
+| [13-word-export.md](13-word-export.md) | The Word document of an assessment, where its writer is copied from, and the rule that keeps the copies in step |
 | [../maester-pack/configmgr-migration/README.md](../maester-pack/configmgr-migration/README.md) | The pack itself: its tests, how to run it, how it is built, how to add a test |
 
 Also in the repository root: [README.md](../README.md) (short start page), [CONTRIBUTING.md](../CONTRIBUTING.md), [CHANGELOG.md](../CHANGELOG.md), [LICENSE](../LICENSE).

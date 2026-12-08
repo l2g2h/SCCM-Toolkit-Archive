@@ -2,6 +2,12 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Word module 0.1.0 (unreleased draft)
+
+- New module `src/SccmToolkit.Word`: `Export-SctWordReport` writes the assessment (and optionally device results)
+  as one Word document. The low-level writer is a vendored copy from `l2g2h/maester-secure-score` (MIT); the copy's
+  header names the source commit. Documentation: `docs/13-word-export.md`.
+
 ## Device module 0.2.0 (unreleased, not yet run on a real device)
 
 - `ReinstallClient` (only when named): runs `ccmsetup.exe` when the client is missing, its service is not running,

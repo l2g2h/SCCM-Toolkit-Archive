@@ -217,8 +217,9 @@ Write-Step ("Assessment of site $SiteCode finished in $(Get-Elapsed): " + (($cou
 if ($counts['Investigate'] -gt 0) {
     Write-Warning "$($counts['Investigate']) check(s) could not read what they need (status Investigate). That is about access or about the check, not a finding about the site. See summary.md."
 }
-if ($counts['Skipped'] -gt 0) {
-    Write-Warning "$($counts['Skipped']) check(s) were skipped because this account lacks the access they need. The site was not judged on those points. See summary.md for which and why."
+$couldNotRun = @($results | Where-Object { [string]$_.Status -eq 'Investigate' -and [string]$_.Summary -like 'Could not run:*' }).Count
+if ($couldNotRun -gt 0) {
+    Write-Warning "$couldNotRun check(s) could not run because this account lacks the access they need. The site was not judged on those points. See summary.md for which and why."
 }
 Write-Step "Results: $folder" -Always
 Write-Step "Open:    $htmlPath" -Always

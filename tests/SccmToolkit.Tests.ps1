@@ -149,9 +149,9 @@ Describe 'Invoke-SctAssessment' {
         $rows = @(Invoke-SctAssessment -SiteCode CON 3>$null)
         $rows.Count | Should -Be (Get-SctCheck).Count
         $rows[0].Priority | Should -Not -BeNullOrEmpty
-        # Checks that read Windows on the server are Skipped when that is refused; every other check is Investigate.
-        @($rows | Where-Object { $_.Status -notin @('Investigate', 'Skipped') }).Count | Should -Be 0
-        @($rows | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be 2
+        # Every check is Investigate; the two that read Windows on the server say "Could not run".
+        @($rows | Where-Object { $_.Status -ne 'Investigate' }).Count | Should -Be 0
+        @($rows | Where-Object { $_.Summary -like 'Could not run:*' }).Count | Should -Be 2
     }
 }
 
@@ -817,7 +817,7 @@ Describe 'Test-SctContentDistribution' {
 }
 
 Describe 'Skipping checks the account has no access for' {
-    It 'warns once, carries on, and returns a Skipped row with the reason for each check it could not run' {
+    It 'warns once, carries on, and returns an Investigate row with the reason for each check it could not run' {
         # The SMS Provider answers (with nothing); Windows on the server refuses.
         Mock -ModuleName SccmToolkit Get-SctCimData { if ($Namespace -eq 'root\cimv2') { throw 'Access is denied.' } }
         Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
@@ -828,7 +828,8 @@ Describe 'Skipping checks the account has no access for' {
         "$($warnings[0])" | Should -Match 'SCT\.SRV\.001'
         "$($warnings[0])" | Should -Match 'The other checks continue'
         $rows.Count | Should -Be @(Get-SctCheck).Count
-        $skipped = @($rows | Where-Object { $_.Status -eq 'Skipped' })
+        $skipped = @($rows | Where-Object { $_.Status -eq 'Investigate' -and $_.Summary -like 'Could not run:*' })
+        @($rows | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be 0
         $skipped.Count | Should -Be 2
         $skipped[0].Name | Should -Be 'Site server disks have free space'
         $skipped[0].Summary | Should -Match 'Access is denied'
@@ -843,11 +844,11 @@ Describe 'Skipping checks the account has no access for' {
         (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SRV.001' }).Requires | Should -Be 'ServerWmi'
         (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SITE.001' }).Requires | Should -Be 'Provider'
     }
-    It 'shows skipped checks in the HTML report' {
+    It 'shows checks that could not run in the HTML report' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
         $path = Join-Path $TestDrive 'skipped.html'
         Test-SctSiteServerDisk -SiteCode CON | Export-SctHtmlReport -Path $path | Out-Null
-        (Get-Content -LiteralPath $path -Raw) | Should -Match '1 check\(s\) were skipped'
+        (Get-Content -LiteralPath $path -Raw) | Should -Match '1 check\(s\) could not run'
     }
 }
 
@@ -879,7 +880,8 @@ Describe 'Test-SctSiteServerDisk' {
     It 'is skipped, with the reason, when Windows on the server cannot be read' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
         $r = Test-SctSiteServerDisk -SiteCode CON
-        $r.Status | Should -Be 'Skipped'
+        $r.Status | Should -Be 'Investigate'
+        $r.Summary | Should -Match 'Could not run'
         $r.Summary | Should -Match 'Access is denied'
     }
 }
@@ -898,7 +900,7 @@ Describe 'Test-SctSiteServerAdministrator' {
     }
     It 'is skipped when Windows on the server cannot be read' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
-        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Skipped'
+        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Investigate'
     }
     It 'returns Investigate when the group is not returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
@@ -1384,6 +1386,27 @@ Describe 'Test-SctDistributionPoint' {
     }
 }
 
+Describe 'Test-SctRunScript' {
+    It 'counts the site''s own scripts and leaves built-in ones out' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ScriptName = 'Restart print spooler'; ApprovalState = 3; Author = 'CONTOSO\\admin1' }
+            [pscustomobject]@{ ScriptName = 'Clear cache'; ApprovalState = 0; Author = 'CONTOSO\\admin2' }
+            [pscustomobject]@{ ScriptName = 'CMPivot'; ApprovalState = 3; Author = '' }
+        }
+        $r = Test-SctRunScript -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Approved | Should -Be 1
+        $r.Data.BuiltIn | Should -Be 1
+    }
+    It 'reports an empty library as a fact' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctRunScript -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 0
+    }
+}
+
 Describe 'Test-SctThirdPartyUpdateCatalog' {
     It 'reports the setting and the number of catalogs' {
         Mock -ModuleName SccmToolkit Get-SctCimData {
@@ -1517,6 +1540,36 @@ Describe 'Test-SctReportingPoint' {
     }
 }
 
+Describe 'Export-SctSiteDocumentation' {
+    It 'writes the JSON and the page, site inventory first, data as tables, text encoded, unread rows apart' {
+        $rows = @(
+            [pscustomobject]@{ Id = 'SCT.SEC.003'; Name = 'Administrative users'; Area = 'Security'; Status = 'Info'; Summary = '2 users'; SiteCode = 'CON'; Source = ''; Verified = $false
+                Data = [pscustomobject]@{ Count = 2; Users = @([pscustomobject]@{ Name = 'CONTOSO\admin1'; Roles = @('Full Administrator') }, [pscustomobject]@{ Name = '<script>'; Roles = @() }) } }
+            [pscustomobject]@{ Id = 'SCT.INV.001'; Name = 'Hierarchy'; Area = 'Site inventory'; Status = 'Info'; Summary = 'One primary site'; SiteCode = 'CON'; Source = ''; Verified = $true
+                Data = [pscustomobject]@{ Sites = 1; Type = 'Primary' } }
+            [pscustomobject]@{ Id = 'SCT.SRV.001'; Name = 'Disks'; Area = 'Site server'; Status = 'Investigate'; Summary = 'Could not run: Access is denied.'; SiteCode = 'CON'; Source = ''; Verified = $false; Data = $null }
+        )
+        $out = Join-Path $TestDrive 'doc'
+        $r = Export-SctSiteDocumentation -Result $rows -Path $out
+        $r.Shown | Should -Be 2
+        $r.NotRead | Should -Be 1
+        $doc = Get-Content -LiteralPath $r.Json -Raw | ConvertFrom-Json
+        $doc.Sections[0].Area | Should -Be 'Site inventory'
+        $doc.SiteCode | Should -Be 'CON'
+        $page = Get-Content -LiteralPath $r.Html -Raw
+        $page | Should -Match '(?s)Site inventory</h2>.*Security</h2>.*Not read</h2>'
+        $page | Should -Match '<th>Name</th><th>Roles</th>'
+        $page | Should -Match '&lt;script&gt;'
+        $page | Should -Not -Match '<script>'
+        $page | Should -Match 'Access is denied'
+    }
+    It 'writes an empty page for a run with no rows' {
+        $r = Export-SctSiteDocumentation -Result @() -Path (Join-Path $TestDrive 'doc-empty')
+        $r.Shown | Should -Be 0
+        Test-Path -LiteralPath $r.Html | Should -Be $true
+    }
+}
+
 Describe 'Export-SctCombinedReport' {
     BeforeAll {
         $script:combinedDir = Join-Path $TestDrive 'combined'
@@ -1560,5 +1613,86 @@ Describe 'Export-SctCombinedReport' {
             @($script:SctPairTable).Count | Should -BeGreaterThan 5
             @($script:SctPairTable | Where-Object { @($_.SiteIds).Count -eq 0 -or @($_.PackIds).Count -eq 0 }).Count | Should -Be 0
         }
+    }
+}
+
+Describe 'Get-SctCheck console paths and Export-SctVerificationSheet (draft)' {
+    It 'has a console path for every check' {
+        @(Get-SctCheck | Where-Object { -not $_.Console -or $_.Console -eq '(no path recorded)' }).Count | Should -Be 0
+    }
+    It 'writes a worksheet with unverified checks first and an empty Matches column' {
+        $rows = @(
+            [pscustomobject]@{ Id = 'SCT.OPS.001'; Name = 'Site components are healthy'; Area = 'Site operations'; Status = 'Pass'; Summary = 'All fine'; Verified = $true; VerifiedOn = '2603' }
+            [pscustomobject]@{ Id = 'SCT.SITE.002'; Name = 'Site backup task is enabled'; Area = 'Site'; Status = 'Warning'; Summary = 'Off | really'; Verified = $false; VerifiedOn = $null }
+        )
+        $file = $rows | Export-SctVerificationSheet -Path (Join-Path $TestDrive 'verify.md')
+        $text = Get-Content -LiteralPath $file.FullName
+        ($text -join "`n") | Should -Match '2 checks, 1 not yet verified'
+        $table = @($text | Where-Object { $_ -like '| SCT.*' })
+        $table[0] | Should -Match '^\| SCT\.SITE\.002 '
+        $table[0] | Should -Match 'Off / really'
+        $table[0] | Should -Match 'Site Maintenance'
+        $table[1] | Should -Match 'Yes \(2603\) \|  \|$'
+    }
+}
+
+Describe 'Export-SctApplicationInventory (draft)' {
+    BeforeAll {
+        $global:SctTestAppXml = @'
+<AppMgmtDigest xmlns="http://schemas.microsoft.com/SystemCenterConfigurationManager/2009/AppMgmtDigest">
+  <Application><Title>Contoso Reader</Title></Application>
+  <DeploymentType>
+    <Title>Contoso Reader - MSI</Title>
+    <Technology>MSI</Technology>
+    <Installer Technology="MSI">
+      <Contents><Content><Location>\\cm01.contoso.com\source\reader\</Location></Content></Contents>
+      <DetectAction><Provider>MSI</Provider><Args><Arg Name="ProductCode" Type="String">{11111111-2222-3333-4444-555555555555}</Arg></Args></DetectAction>
+      <InstallAction><Provider>MSI</Provider><Args>
+        <Arg Name="InstallCommandLine" Type="String">msiexec /i "reader.msi" /q</Arg>
+        <Arg Name="ExecutionContext" Type="String">System</Arg></Args></InstallAction>
+      <UninstallAction><Provider>MSI</Provider><Args><Arg Name="UninstallCommandLine" Type="String">msiexec /x {11111111-2222-3333-4444-555555555555} /q</Arg></Args></UninstallAction>
+    </Installer>
+  </DeploymentType>
+  <DeploymentType>
+    <Title>Contoso Reader - script</Title>
+    <Technology>Script</Technology>
+    <Installer Technology="Script">
+      <DetectAction><Provider>Local</Provider></DetectAction>
+      <InstallAction><Args><Arg Name="InstallCommandLine" Type="String">setup.exe /S</Arg></Args></InstallAction>
+    </Installer>
+  </DeploymentType>
+</AppMgmtDigest>
+'@
+    }
+    AfterAll { Remove-Variable -Name SctTestAppXml -Scope Global -ErrorAction SilentlyContinue }
+    It 'writes one row per deployment type with commands, content and detection' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ LocalizedDisplayName = 'Contoso Reader'; SoftwareVersion = '1.0'; Manufacturer = 'Contoso'; IsDeployed = $true; IsExpired = $false; IsSuperseded = $false } }
+        Mock -ModuleName SccmToolkit Get-SctApplicationXml { $global:SctTestAppXml }
+        $rows = @(Export-SctApplicationInventory -SiteCode CON -Path (Join-Path $TestDrive 'inv') -PassThru 6>$null)
+        $rows.Count | Should -Be 2
+        $rows[0].Application | Should -Be 'Contoso Reader'
+        $rows[0].Technology | Should -Be 'MSI'
+        $rows[0].InstallCommand | Should -Be 'msiexec /i "reader.msi" /q'
+        $rows[0].UninstallCommand | Should -Match '^msiexec /x'
+        $rows[0].ContentSource | Should -Be '\\cm01.contoso.com\source\reader\'
+        $rows[0].Detection | Should -Match '^MSI product code'
+        $rows[0].RunsAs | Should -Be 'System'
+        $rows[1].Detection | Should -Be 'Rules (file, registry or installer)'
+        $rows[1].UninstallCommand | Should -Be ''
+        @(Import-Csv (Join-Path $TestDrive 'inv\applications.csv')).Count | Should -Be 2
+        (Get-Content (Join-Path $TestDrive 'inv\applications.json') -Raw | ConvertFrom-Json).Applications.Count | Should -Be 2
+    }
+    It 'keeps a row, with the reason, when a definition cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ LocalizedDisplayName = 'Broken app'; SoftwareVersion = ''; Manufacturer = ''; IsDeployed = $false; IsExpired = $false; IsSuperseded = $false } }
+        Mock -ModuleName SccmToolkit Get-SctApplicationXml { throw 'Generic failure' }
+        $rows = @(Export-SctApplicationInventory -SiteCode CON -Path (Join-Path $TestDrive 'inv2') -PassThru 6>$null)
+        $rows.Count | Should -Be 1
+        $rows[0].Note | Should -Match 'Definition not read: Generic failure'
+    }
+    It 'writes a header-only file for a site with no application' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $files = @(Export-SctApplicationInventory -SiteCode CON -Path (Join-Path $TestDrive 'inv3') 6>$null)
+        $files.Count | Should -Be 2
+        (Get-Content (Join-Path $TestDrive 'inv3\applications.csv') -Raw) | Should -Match '^Application,Version'
     }
 }

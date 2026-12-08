@@ -2,6 +2,19 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## 0.14.0 (2026-12-07)
+
+The two exports below are drafts for the maintainer to try; the choices made in them are listed in `docs/05-decisions.md` and may change.
+
+- **Changed, maintainer's decision 2026-12-07**: a check the account lacks access for is now `Investigate` with a
+  summary that starts "Could not run:", the same word the Maester pack uses. `Skipped` is kept and now only means
+  there is nothing to judge. Saved runs from before 0.14.0 still show `Skipped` for the two site server checks.
+- New check SCT.REPL.013 `Test-SctRunScript`: scripts in the Run Scripts library (Info; not verified). 56 checks.
+- Draft `Export-SctSiteDocumentation`: a description of the site (what is there, not what is wrong) as
+  `site-documentation.json` and one self-contained `site-documentation.html`, built from the rows of a run.
+- Draft `Export-SctVerificationSheet`: a Markdown worksheet for comparing a run with the console (finding, where to look, verified or not, a "Matches?" column). `Get-SctCheck` has a new column `Console` with the same paths, and every check has one.
+- Draft `Export-SctApplicationInventory`: a read-only export of every application and deployment type (install and uninstall command lines, content source, detection method, install context) to CSV and JSON, as the worklist for repackaging into Intune. Not yet run against a site that has applications; the XML element names are from general knowledge of the format.
+
 ## Device module 0.1.0 (unreleased, not yet run on a real device)
 
 - New module `src/SccmToolkit.Device`: 16 checks that run on a Windows device (`SCT.DEV.001` to `016`): client

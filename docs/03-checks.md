@@ -65,6 +65,7 @@ How to read an entry:
 | SCT.CLOUD.003 | Microsoft Entra tenants and app registrations connected to the site | Cloud attach | Medium | Undocumented | `Test-SctEntraConnection` |
 | SCT.INV.003 | Distribution points and PXE | Site inventory | Medium | Documented | `Test-SctDistributionPoint` |
 | SCT.REPL.006 | Third-party software update catalogs | Content to replace | Medium | Undocumented | `Test-SctThirdPartyUpdateCatalog` |
+| SCT.REPL.013 | Scripts in the Run Scripts library | Content to replace | Medium | Documented | `Test-SctRunScript` |
 | SCT.REPL.009 | Endpoint Protection and antimalware policies | Content to replace | Medium | Documented | `Test-SctAntimalwarePolicy` |
 | SCT.SEC.005 | Signing and encryption are required | Security | Medium | Undocumented | `Test-SctSigningAndEncryption` |
 | SCT.SUP.004 | Software updates in the default client settings | Software updates | Medium | Undocumented | `Test-SctUpdateClientSetting` |
@@ -450,7 +451,7 @@ Reports distribution point groups that have content in an error state.
 Reports fixed disks on the site server that are low on free space.
 
 - **Reads**: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
-- **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+- **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Investigate when Windows on the server cannot be read.
 - **Why**: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
 - **Settings you can change**: `-WarnPercent` (default 20) and `-FailPercent` (default 10). Both are this toolkit's defaults, not Microsoft limits.
 - **Note**: Covers only the server named in -SiteServer, not every site system.
@@ -463,7 +464,7 @@ Reports fixed disks on the site server that are low on free space.
 Lists the members of the local Administrators group on the site server.
 
 - **Reads**: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
-- **Decides**: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+- **Decides**: always Info, with the number of members and their names in Data. Investigate when Windows on the server cannot be read.
 - **Why**: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. Idea from Misconfiguration Manager; no code copied.
 - **Note**: Members of nested groups are not expanded. Data holds account names; keep results out of public places.
 - **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser
@@ -683,6 +684,18 @@ Reports whether third-party software update catalogs are in use.
 - **Why**: third-party updates published through the site stop when the site goes. They need a replacement product, and devices that trusted the site's signing certificate keep that trust until it is removed.
 - **Note**: NOT VERIFIED. The property was seen (value 0) on a live 2603 site; the catalog class exists there but its rows and properties have not been seen, so the check only counts rows and cannot yet tell a subscribed catalog from a listed one. A read of the catalog class that fails is reported in the summary, not as a failure.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/sum/deploy-use/third-party-software-updates
+
+## SCT.REPL.013 Scripts in the Run Scripts library
+
+`Test-SctRunScript` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts the scripts in the Run Scripts library and how many are approved.
+
+- **Reads**: SMS_Scripts: ScriptName, ApprovalState, Author. Built-in rows (author "Microsoft", or the CMPivot script) are counted apart from the site's own.
+- **Decides**: always Info. A count of 0 when the library holds no script of the site's own.
+- **Why**: Run Scripts is how many teams do on-demand fixes. Each script people still rely on needs a new home in Intune (a platform script or a Remediation run on demand) before the site is retired.
+- **Note**: NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there); no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined, 3 = approved) and the way built-in rows are recognised are assumptions. The result holds script names.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
 
 ## SCT.REPL.009 Endpoint Protection and antimalware policies
 

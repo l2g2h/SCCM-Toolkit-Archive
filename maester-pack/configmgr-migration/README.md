@@ -2,7 +2,7 @@
 
 The Microsoft 365 half of the SCCM-Toolkit assessment. The `SccmToolkit` module in this repository reads the on-premises site; this pack reads what Intune and Microsoft Entra ID see of the same devices. It is a pack for [Maester](https://github.com/maester365/maester) 3.0 or later and only reads.
 
-Status: version 0.3.0, twenty-three tests (sixteen new code, seven that run an existing Maester test). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
+Status: version 0.4.0, thirty-one tests (twenty-four new code, seven that run an existing Maester test). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
 
 ## What it tests
 
@@ -12,7 +12,7 @@ One pack, one code (`CMMIG`), themes as number ranges:
 |---|---|---|
 | 1xxx | Can Windows devices enroll | Built: 1001 to 1005 |
 | 2xxx | Co-management as Intune sees it | Built: 2001 to 2004 |
-| 3xxx | Join state | Built: 3001, 3002, 3003 |
+| 3xxx | Join state | Built: 3001 to 3005 |
 | 4xxx | Does Intune hold a replacement for what the site does | Built: 4001 to 4011 |
 
 | Id | Test | Result | Pairs with on-premises check |
@@ -26,9 +26,12 @@ One pack, one code (`CMMIG`), themes as number ranges:
 | MP.CMMIG.2002 | Workloads Intune manages on co-managed devices, counted | Information: always passes | SCT.COMGMT.002 |
 | MP.CMMIG.2003 | The Configuration Manager client is healthy on co-managed devices | Pass, or Investigate with the devices | SCT.CLIENT.002, SCT.OPS.001 |
 | MP.CMMIG.2004 | Co-managed devices have synced with Intune recently (21 days) | Pass, or Investigate with the devices | |
+| MP.CMMIG.2005 | Co-management settings policies for Autopilot devices, shown | Information: always passes (whether a missing policy should fail is open) | |
 | MP.CMMIG.3001 | Windows devices in Microsoft Entra ID, counted by join type | Information: always passes | SCT.JOIN.001 |
 | MP.CMMIG.3002 | Enabled Windows device objects are not stale (90 days) | Pass, or Investigate with counts | |
 | MP.CMMIG.3003 | An assigned Intune policy turns on cloud Kerberos trust for Windows Hello for Business | Pass, or Investigate when none is found or assigned (Group Policy may be doing it) | Device check SCT.DEV.019 |
+| MP.CMMIG.3004 | Users synchronised from Active Directory, counted | Information: always passes | |
+| MP.CMMIG.3005 | No enabled Windows device is still hybrid joined | Pass, or Investigate with the count; Skipped with no devices | SCT.JOIN.001 |
 | MP.CMMIG.4001 | Devices with no compliance policy are marked not compliant | Runs Maester's MT.1054 | |
 | MP.CMMIG.4002 | A Windows compliance policy exists and is assigned | Pass or Fail | SCT.COMGMT.002 |
 | MP.CMMIG.4003 | Windows configuration profiles, counted | Information: always passes | |
@@ -40,6 +43,11 @@ One pack, one code (`CMMIG`), themes as number ranges:
 | MP.CMMIG.4009 | Attack surface reduction rules are configured | Runs Maester's MT.1178 | |
 | MP.CMMIG.4010 | A Windows Autopilot deployment profile exists and is assigned | Pass or Fail | SCT.REPL.003 |
 | MP.CMMIG.4011 | The device clean-up rule is configured | Runs Maester's MT.1053 | |
+| MP.CMMIG.4012 | A Windows antivirus policy exists and is assigned | Pass or Fail | SCT.REPL.009 |
+| MP.CMMIG.4013 | PowerShell scripts and Remediations, counted | Information: always passes | SCT.REPL.013 |
+| MP.CMMIG.4014 | Group Policy objects have been imported into Group Policy analytics | Pass, or Investigate when none | |
+| MP.CMMIG.4015 | Imported Group Policy objects with the share of settings Intune supports | Information: always passes; Skipped when none imported | SCT.REPL.004 |
+| MP.CMMIG.4016 | Group Policy settings with no Intune equivalent, counted | Information: always passes; Skipped when none imported | |
 
 **The rules behind the results** (decided by the maintainer):
 
@@ -47,6 +55,8 @@ One pack, one code (`CMMIG`), themes as number ranges:
 - **Ran and nothing configured = Failed.** No assigned Windows compliance policy, no update ring, no Autopilot profile and so on.
 - *Assigned* means at least one include assignment: All users, All devices or a group. An exclusion alone does not count. The result always says which.
 - The seven tests that run an existing Maester test show Maester's own verdict when it ran.
+- Fixed in 0.4.0: a test with nothing to judge now really ends as Skipped. Before, the skip was caught by the test's own error handling and shown as Investigate ("could not run").
+- Not yet decided (0.4.0): whether a missing co-management settings policy (2005) should fail; whether hybrid joined devices (3005) are Investigate or Failed; a pass mark for Group Policy support (4015).
 - Not yet decided: tests that ran and found *devices or settings with a problem* (2003 broken clients, 2004 devices not syncing, 3002 stale objects, 1003 a restriction that blocks Windows) currently end as Investigate; tests with nothing to judge (no co-managed devices) are Skipped; count rows pass with severity Info.
 
 Each test has a page beside it (`tests\Test.MP.CMMIG.<n>.md`) that says what it shows, why it matters for a migration, and what to do. Maester puts that text in its report.
@@ -72,7 +82,7 @@ Invoke-MtTest -Path .\maester-pack\configmgr-migration
 ## What it needs
 
 - Maester 3.0 or later.
-- Graph permissions, read only: `DeviceManagementManagedDevices.Read.All` (2xxx), `Device.Read.All` or `Directory.Read.All` (3xxx), `DeviceManagementServiceConfig.Read.All` (1003 to 1005, 4010), `DeviceManagementConfiguration.Read.All` (4002 to 4004), `DeviceManagementApps.Read.All` (4006), `Policy.Read.All` (1002 only; Investigate without it).
+- Graph permissions, read only: `DeviceManagementManagedDevices.Read.All` (2xxx), `Device.Read.All` or `Directory.Read.All` (3xxx), `DeviceManagementServiceConfig.Read.All` (1003 to 1005, 4010), `DeviceManagementConfiguration.Read.All` (4002 to 4004), `DeviceManagementApps.Read.All` (4006), `Policy.Read.All` (1002 only; Investigate without it), `DeviceManagementScripts.Read.All` (4013), `Organization.Read.All` and `User.Read.All` (3004). Tests 3003, 4012 and 4014 to 4016 use `DeviceManagementConfiguration.Read.All`; 2005 uses `DeviceManagementServiceConfig.Read.All`; 3005 uses `Device.Read.All`.
 - A tenant with Intune. Without co-managed devices, tests 2002 to 2004 are skipped with that reason.
 
 ## How it is built

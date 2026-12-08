@@ -48,7 +48,7 @@ Twenty-three candidates. "Wrap" = a thin wrapper around the named Maester test. 
 | 4 | The device limit per user does not block enrollment | New | Device enrollment configurations (limit) |
 | 5 | An Enrollment Status Page is configured for Windows | New | Device enrollment configurations (Windows 10 Enrollment Status Page) |
 
-### B. Co-management as Intune sees it (built: MP.CMMIG.2001 to 2004; row 9 not yet)
+### B. Co-management as Intune sees it (built: MP.CMMIG.2001 to 2005; row 9 is 2005, information only)
 
 For rows 6 to 8 and 10 the Graph properties were confirmed on Microsoft Learn on 2026-12-04 (`configurationManagerClientEnabledFeatures` with its six workloads, `configurationManagerClientHealthState` and its six states).
 
@@ -62,7 +62,7 @@ For rows 6 to 8 and 10 the Graph properties were confirmed on Microsoft Learn on
 
 Row 7 pairs with on-premises check SCT.COMGMT.002: the site says which workloads are *switched*; Intune says which workloads each device has *actually picked up*.
 
-### C. Join state (the AD DS question) (built: MP.CMMIG.3001, 3002, 3003)
+### C. Join state (the AD DS question) (built: MP.CMMIG.3001 to 3005)
 
 | # | Row | Kind | Would read |
 |---|---|---|---|
@@ -70,9 +70,12 @@ Row 7 pairs with on-premises check SCT.COMGMT.002: the site says which workloads
 | 12 | Stale Windows device objects (no sign-in for N days) | New | Entra devices: `approximateLastSignInDateTime` |
 | 12a | Cloud Kerberos trust for Windows Hello for Business is turned on by an assigned policy (built 2026-12-08: 3003) | New | Settings catalog policy settings and custom profile OMA-URI rows; Investigate when none, because Group Policy is not visible to Graph |
 
+| 12b | Users synchronised from Active Directory, counted (built 2026-12-08: 3004) | New, information | `organization` and `users` filtered on `onPremisesSyncEnabled` |
+| 12c | No enabled Windows device is still hybrid joined (built 2026-12-08: 3005) | New | Entra devices: `trustType` |
+
 Row 11 pairs with on-premises check SCT.JOIN.001. Row 12a pairs with device check SCT.DEV.019, which reads the ticket on the device (`dsregcmd /status`, `CloudTgt`).
 
-### D. Does Intune hold a replacement for what the site does? (built: MP.CMMIG.4001 to 4011)
+### D. Does Intune hold a replacement for what the site does? (built: MP.CMMIG.4001 to 4016)
 
 | # | Row | Kind | Would read |
 |---|---|---|---|
@@ -87,6 +90,11 @@ Row 11 pairs with on-premises check SCT.JOIN.001. Row 12a pairs with device chec
 | 21 | Attack surface reduction rules are configured | Wrap MT.1178 | |
 | 22 | Windows Autopilot deployment profiles exist and are assigned | New | Autopilot deployment profiles and assignments |
 | 23 | Device clean-up rule is configured | Wrap MT.1053 | |
+| 24 | A Windows antivirus policy exists and is assigned (built 2026-12-08: 4012; pairs with SCT.REPL.009) | New | Settings catalog policies of template family `endpointSecurityAntivirus` |
+| 25 | PowerShell scripts and Remediations, counted (4013; pairs with SCT.REPL.013) | New, information | `deviceManagementScripts`, `deviceHealthScripts` |
+| 26 | Group Policy objects imported into Group Policy analytics (4014) | New | `groupPolicyMigrationReports` |
+| 27 | Share of settings Intune supports per imported object (4015; pairs with SCT.REPL.004) | New, information | the same reports: `supportedSettingsPercent` |
+| 28 | Settings with no Intune equivalent, counted (4016) | New, information | the same reports |
 
 Rows 16, 18 and 22 are the cloud counterparts of software update points and automatic deployment rules (SCT.SUP.001, SCT.SUP.002), applications and packages (SCT.REPL.001, SCT.REPL.010), and task sequences (SCT.REPL.003).
 

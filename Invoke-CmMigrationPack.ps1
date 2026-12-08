@@ -15,7 +15,7 @@ WHAT IT DOES, in five numbered steps shown on screen:
 WHAT IT CHANGES: nothing in the tenant. The pack only reads. Graph permissions, all read-only:
 DeviceManagementManagedDevices.Read.All, Device.Read.All (or Directory.Read.All),
 DeviceManagementServiceConfig.Read.All, DeviceManagementConfiguration.Read.All, DeviceManagementApps.Read.All
-and, for one test, Policy.Read.All. A missing permission is reported at sign-in; the other tests still run. On this computer it may
+DeviceManagementScripts.Read.All, Organization.Read.All, User.Read.All and, for one test, Policy.Read.All. A missing permission is reported at sign-in; the other tests still run. On this computer it may
 install one module for the current user and it creates the Output folder.
 
 WHERE MAESTER COMES FROM, in this order: -MaesterPath; a Maester module already loaded in this session; a
@@ -144,6 +144,9 @@ $wanted = @(
     @{ Scope = 'DeviceManagementServiceConfig.Read.All'; Or = @('DeviceManagementServiceConfig.ReadWrite.All'); Tests = 'enrollment tests (1003 to 1005) and the Autopilot test (4010)' }
     @{ Scope = 'DeviceManagementConfiguration.Read.All'; Or = @('DeviceManagementConfiguration.ReadWrite.All'); Tests = 'compliance, configuration and update ring tests (4002 to 4004)' }
     @{ Scope = 'DeviceManagementApps.Read.All'; Or = @('DeviceManagementApps.ReadWrite.All'); Tests = 'the Win32 app test (4006)' }
+    @{ Scope = 'DeviceManagementScripts.Read.All'; Or = @('DeviceManagementScripts.ReadWrite.All'); Tests = 'the scripts and Remediations count (4013)' }
+    @{ Scope = 'Organization.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronised users count (3004)' }
+    @{ Scope = 'User.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronised users count (3004)' }
     @{ Scope = 'Policy.Read.All'; Or = @(); Tests = 'the automatic enrollment test (1002), which then ends as Investigate with the manual steps' }
 )
 foreach ($item in $wanted) {

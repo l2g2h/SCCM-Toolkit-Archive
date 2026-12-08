@@ -2,6 +2,20 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Pack 0.4.0 and site module 0.14.1 (unreleased, not yet run against a tenant)
+
+- Eight new pack tests: `MP.CMMIG.2005` (co-management settings policies for Autopilot, information), `3004` (users
+  synchronised from Active Directory, information), `3005` (no enabled Windows device is still hybrid joined),
+  `4012` (a Windows antivirus policy is assigned), `4013` (scripts and Remediations, information), and three that
+  read Intune's Group Policy analytics: `4014` (anything imported), `4015` (share supported per object,
+  information), `4016` (settings with no equivalent, information). 31 tests.
+- New Graph permissions, read only: `DeviceManagementScripts.Read.All`, `Organization.Read.All`, `User.Read.All`.
+- **Fixed**: a pack test with nothing to judge ended as Investigate ("could not run") instead of Skipped, because
+  the skip was caught by the test's own error handling. Affected 2003, 2004 and 3002 on a tenant with no
+  co-managed or no Windows devices.
+- Site module 0.14.1: three more pairs on the combined page (antivirus, scripts, configuration and Group Policy)
+  and test 3005 beside the join state.
+
 ## Cloud Kerberos trust: device module 0.3.0 and pack 0.3.0 (unreleased, not yet run on a device or a tenant)
 
 - Device check `SCT.DEV.019` (cloud Kerberos trust tickets): reads `AzureAdPrt`, `CloudTgt` and `OnPremTgt` from

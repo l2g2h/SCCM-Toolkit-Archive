@@ -20,7 +20,8 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   still cannot.
 - `Export-SctDeviceReport`: one HTML page and one CSV from a folder or share of device results files.
 - Exported files are kept under Intune's 200 KB limit for platform scripts by a test.
-- Documentation: `docs/10-device-checks.md`. Tests: `tests/SccmToolkit.Device.Tests.ps1`.
+- Documentation: `docs/10-device-checks.md` (reference), `docs/11-walkthrough.md` (start to finish),
+  `docs/12-lab-test-plan.md` (lab test plan), and a section on the front page. Tests: `tests/SccmToolkit.Device.Tests.ps1`.
 
 ## 0.13.0 (2026-12-07)
 

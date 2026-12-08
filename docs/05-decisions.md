@@ -4,7 +4,7 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-05
 
-**On-premises status words: `Skipped` stays for "the account lacks access"; `Error` becomes `Investigate`.** (Maintainer.) `Investigate` means the check could not read what it needs or something went wrong in it, so a person has to look; it says nothing about the site. Both halves of the toolkit now use Investigate for "could not judge". One difference remains and is the maintainer's to settle: in the pack a missing *permission* also ends as Investigate, while on-premises missing *access* ends as Skipped.
+**Superseded on 2026-12-07 for the access case: since 0.14.0 a check the account lacks access for is `Investigate` ("Could not run: ..."), the same as in the pack; `Skipped` means nothing to judge.** (Maintainer.) The earlier decision read: **On-premises status words: `Skipped` stays for "the account lacks access"; `Error` becomes `Investigate`.** (Maintainer.) `Investigate` means the check could not read what it needs or something went wrong in it, so a person has to look; it says nothing about the site. Both halves of the toolkit now use Investigate for "could not judge". One difference remains and is the maintainer's to settle: in the pack a missing *permission* also ends as Investigate, while on-premises missing *access* ends as Skipped.
 
 **Pack tests that ran and found devices or settings with a problem keep `Investigate`.** (Maintainer.) Broken clients, devices not syncing, stale objects, a restriction that blocks Windows: a person has to look at the list before anything is certain.
 
@@ -90,7 +90,23 @@ Nothing below is built past the point where it would need the answer.
 | What device-side checks are for, and whether they repair | DECIDED 2026-12-07, not built yet: readiness checks AND classic client health checks, including co-management, join state and certificates; repairs are included but each runs only when specifically asked for (off by default, a switch per repair); the repair code lives in this public repository | One script or module plus one settings file where each check and each repair has its own switch, and a "checks only" switch; run daily as SYSTEM by a scheduled task; results to a file, a share, a database or a web service |
 | Format of the site documentation export | Not started | Either one formatted HTML file laid out like the console, or collect to files first and build Word, Excel or HTML from them |
 | First change script and its delivery forms | Not started; forms decided on 2026-12-05 (an Intune detect-and-remediate pair, a script with `-WhatIf`, others after research) | Client removal is delivered as an Intune detect-and-fix pair, as a scheduled task put in place by Group Policy, by Configuration Manager itself while it still exists, or by hand |
-| A missing permission is Investigate in the pack and Skipped on-premises | Left different | Both words are in use across tools for this case |
+| A missing permission is Investigate in the pack and Skipped on-premises | DECIDED 2026-12-07: both Investigate (built in 0.14.0). Skipped now only means nothing to judge | Both words are in use across tools for this case |
+
+## Choices made in the two drafts of 0.14.0 (for the maintainer to confirm or change)
+
+Both commands were built as drafts while the maintainer was away. None of these choices is settled.
+
+| Draft | Choice made | The other ways it could go |
+|---|---|---|
+| `Export-SctVerificationSheet` | Output is one Markdown file | HTML like the reports; a CSV to fill in Excel; a fifth file written by every run |
+| | Unverified checks first, then by area | Same order as the report (findings that need attention first) |
+| | Console paths live in a table in the module (`$script:SctConsoleTable`) | In each check's help; in a separate data file |
+| | A separate command, not part of `Invoke-SccmAssessment.ps1` | Written automatically with every run |
+| `Export-SctApplicationInventory` | One row per deployment type | One row per application with the deployment types nested |
+| | CSV and JSON, fixed file names, into the Output folder | One format only; a time-stamped folder like the assessment |
+| | A command in the module | A separate script beside the run scripts; part of a future migration module |
+| | Current revisions only; retired and superseded applications included and flagged | Deployed applications only |
+| | Requirements, dependencies, supersedence chains and icons are not read | Read them too (more reads per application) |
 
 ## Conventions still open to question
 

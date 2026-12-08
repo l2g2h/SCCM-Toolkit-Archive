@@ -103,7 +103,7 @@ Describe 'Test-SctExample' {
 
 Most checks need only a Configuration Manager role. A check that reads something else (so far: Windows on the site server, namespace `root\cimv2`) must not break the run for someone without that access:
 
-1. Read through `Get-SctCimData -Namespace 'root\cimv2'` inside `try`, and in `catch` return `New-SctResult -Status Skipped` with a summary that starts "Skipped:" and carries the error text. That keeps the check safe when it is called by itself.
+1. Read through `Get-SctCimData -Namespace 'root\cimv2'` inside `try`, and in `catch` return `New-SctResult -Status Investigate` with a summary that starts "Could not run:" and that starts "Skipped:" and carries the error text. That keeps the check safe when it is called by itself.
 2. Add the check to `$script:SctRequiresTable` with the kind of access, its name and its area. `Invoke-SctAssessment` then tests that access once, warns, and returns the Skipped row without calling the check.
 3. A new kind of access (for example SQL Server) needs a new property on the object `Test-SctAccess` returns, tested with one harmless read, and a line in the warning.
 4. Unit test both paths: the read works, and the read throws.

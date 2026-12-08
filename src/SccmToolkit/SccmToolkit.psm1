@@ -113,6 +113,7 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.INV.003'; Command = 'Test-SctDistributionPoint'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.006'; Command = 'Test-SctThirdPartyUpdateCatalog'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.REPL.009'; Command = 'Test-SctAntimalwarePolicy'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.013'; Command = 'Test-SctRunScript'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SEC.005'; Command = 'Test-SctSigningAndEncryption'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.SUP.004'; Command = 'Test-SctUpdateClientSetting'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.INV.007'; Command = 'Test-SctReportingPoint'; Priority = 'Low'; DataSource = 'Documented' }
@@ -155,13 +156,76 @@ $script:SctPairTable = @(
     [pscustomobject]@{ Topic = 'Operating system deployment'; SiteIds = @('SCT.REPL.003'); PackIds = @('MP.CMMIG.4010', 'MP.CMMIG.1005') }
 )
 
+# Where to look in the Configuration Manager console to compare each check's finding (used by Get-SctCheck
+# and Export-SctVerificationSheet). Paths are from general knowledge of the product and can differ slightly by
+# version; correct a path here when a site shows otherwise. A check with no row is shown as "(no path recorded)".
+$script:SctConsoleTable = @{
+    'SCT.SITE.001' = 'Administration > Site Configuration > Sites (version, build)'
+    'SCT.SITE.002' = 'Administration > Sites > Site Maintenance > Backup Site Server'
+    'SCT.COMGMT.001' = 'Administration > Cloud Services > Cloud Attach (properties: Enablement, Workloads)'
+    'SCT.COMGMT.002' = 'Administration > Cloud Services > Cloud Attach (properties: Enablement, Workloads)'
+    'SCT.COMGMT.005' = 'Administration > Cloud Services > Cloud Attach (properties: Enablement, Workloads)'
+    'SCT.JOIN.001' = 'Monitoring > Co-management (dashboard); Assets and Compliance > Devices (add the columns for Microsoft Entra join type)'
+    'SCT.CLOUD.001' = 'Administration > Cloud Services > Cloud Management Gateway'
+    'SCT.CLIENT.001' = 'Administration > Sites > Client Installation Settings > Client Push Installation (General and Accounts tabs)'
+    'SCT.CLIENT.003' = 'Administration > Sites > Client Installation Settings > Client Push Installation (General and Accounts tabs)'
+    'SCT.ACCT.001' = 'Administration > Sites > Configure Site Components > Software Distribution > Network access account'
+    'SCT.DISC.001' = 'Administration > Hierarchy Configuration > Discovery Methods'
+    'SCT.CLIENT.002' = 'Monitoring > Client Status'
+    'SCT.CLIENT.006' = 'Assets and Compliance > Devices (Operating System column), or the built-in collections for servers and workstations'
+    'SCT.SUP.001' = 'Administration > Servers and Site System Roles; Monitoring > Software Update Point Synchronization Status'
+    'SCT.REPL.001' = 'Software Library > Applications; Operating Systems > Task Sequences'
+    'SCT.REPL.003' = 'Software Library > Applications; Operating Systems > Task Sequences'
+    'SCT.OPS.001' = 'Monitoring > System Status > Component Status, Site Status'
+    'SCT.OPS.002' = 'Monitoring > System Status > Component Status, Site Status'
+    'SCT.OPS.003' = 'Administration > Servers and Site System Roles; Monitoring > Software Update Point Synchronization Status'
+    'SCT.OPS.004' = 'Administration > Hierarchy Configuration > Boundaries (Group Count column)'
+    'SCT.SEC.001' = 'Administration > Distribution Points > properties > PXE tab'
+    'SCT.SEC.002' = 'Software Library > Operating Systems > Boot Images > properties > Customization'
+    'SCT.SEC.003' = 'Administration > Security > Administrative Users'
+    'SCT.SEC.004' = 'Administration > Hierarchy Configuration > Active Directory Forests'
+    'SCT.BG.001' = 'Administration > Hierarchy Configuration > Boundary Groups (Member Count and Site System Count columns)'
+    'SCT.COLL.001' = 'Assets and Compliance > Device Collections and User Collections > each collection > Properties > Membership Rules (Use incremental updates)'
+    'SCT.COLL.002' = 'Assets and Compliance > Device Collections > each collection > Properties > Collection Variables'
+    'SCT.SUP.002' = 'Software Library > Software Updates > Automatic Deployment Rules'
+    'SCT.REPL.010' = 'Software Library > Application Management > Packages'
+    'SCT.REPL.012' = 'Monitoring > Deployments'
+    'SCT.REPL.013' = 'Software Library > Scripts'
+    'SCT.OPS.005' = 'Monitoring > Distribution Status > Distribution Point Group Status'
+    'SCT.SRV.001' = 'On the site server: File Explorer > This PC, or Disk Management'
+    'SCT.SRV.002' = 'On the site server: Computer Management > Local Users and Groups > Groups > Administrators'
+    'SCT.CLOUD.004' = 'Administration > Site Configuration > Sites > Properties > Communication Security'
+    'SCT.CLIENT.004' = 'Administration > Site Configuration > Sites > Client Installation Settings > Software Update-Based Client Installation'
+    'SCT.ACCT.002' = 'Administration > Hierarchy Configuration > Discovery Methods > each Active Directory method > the account on its search location'
+    'SCT.SUP.003' = 'Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties'
+    'SCT.JOIN.002' = 'Administration > Client Settings > Default Client Settings > Cloud Services'
+    'SCT.SITE.003' = 'Administration > Site Configuration > Sites > Site Maintenance'
+    'SCT.CLIENT.005' = 'Administration > Site Configuration > Sites > Properties > Publishing; Client Installation Settings > Client Push Installation > Installation Properties'
+    'SCT.CLIENT.007' = 'Assets and Compliance > Devices (Client Version column); Monitoring > Client Status'
+    'SCT.INV.001' = 'Administration > Site Configuration > Sites'
+    'SCT.INV.002' = 'Administration > Site Configuration > Servers and Site System Roles; Administration > Distribution Points'
+    'SCT.INV.005' = 'Administration > Site Configuration > Servers and Site System Roles; Administration > Distribution Points'
+    'SCT.REPL.007' = 'Assets and Compliance > Device Collections, User Collections (Maintenance Windows column)'
+    'SCT.REPL.008' = 'Administration > Client Settings; Assets and Compliance > Endpoint Protection > Antimalware Policies'
+    'SCT.REPL.004' = 'Assets and Compliance > Compliance Settings > Configuration Baselines (Deployed column)'
+    'SCT.REPL.011' = 'Software Library > Operating Systems > Boot Images, Operating System Images, Operating System Upgrade Packages, Driver Packages'
+    'SCT.CLOUD.003' = 'Administration > Cloud Services > Azure Services, Microsoft Entra Tenants'
+    'SCT.INV.003' = 'Administration > Site Configuration > Servers and Site System Roles; Administration > Distribution Points'
+    'SCT.REPL.006' = 'Software Library > Software Updates > Third-Party Software Update Catalogs; the software update point component properties'
+    'SCT.REPL.009' = 'Administration > Client Settings; Assets and Compliance > Endpoint Protection > Antimalware Policies'
+    'SCT.SEC.005' = 'Administration > Site Configuration > Sites > Properties > Signing and Encryption; Sites > Hierarchy Settings > Client Approval and Conflicting Records'
+    'SCT.SUP.004' = 'Administration > Client Settings > Default Client Settings > Software Updates'
+    'SCT.INV.007' = 'Administration > Site Configuration > Servers and Site System Roles (Reporting services point); Monitoring > Reporting'
+}
+
 # What each check needs beyond reading the SMS Provider. A check that is not listed needs only the provider.
 #   ServerWmi = read access to Windows management data (namespace root\cimv2) on the site server. Run on the
 #               server itself, any account can read it; from another machine it needs local administrator
 #               rights on the server (that is how Windows guards remote WMI).
-# Invoke-SctAssessment tests each kind of access ONCE, warns which checks will be skipped, and carries on.
-# The word "Skipped" is the one Pester and Maester use, so both halves of a migration report read alike.
-# Name and Area are repeated here so that a skipped row carries the check's real name without running it.
+# Invoke-SctAssessment tests each kind of access ONCE, warns which checks cannot run, and carries on.
+# Since 0.14.0 such a check is Investigate (could not run), the same word the Maester pack uses for it.
+# "Skipped" is kept for "nothing to judge". Name and Area are repeated here so that the row carries the
+# check's real name without running it.
 $script:SctRequiresTable = @{
     'SCT.SRV.001' = @{ Access = 'ServerWmi'; Name = 'Site server disks have free space'; Area = 'Site server' }
     'SCT.SRV.002' = @{ Access = 'ServerWmi'; Name = 'Local administrators of the site server'; Area = 'Site server' }
@@ -229,7 +293,8 @@ function New-SctResult {
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
     out of support now. Info = a count or a fact, no judgement. Investigate = the check could not read what it
     needs, or something went wrong in it: it says nothing about the site yet, so a person has to look.
-    Skipped = the check was not run because the account lacks the access it needs; the summary gives the reason.
+    A check the account lacks the access for is Investigate too (since 0.14.0); its summary starts "Could not run:".
+    Skipped = there is nothing to judge. No site check returns it today; the word is kept for that meaning.
 
     Internal: not exported.
     .PARAMETER Id
@@ -3197,6 +3262,59 @@ function Test-SctThirdPartyUpdateCatalog {
     New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
+function Test-SctRunScript {
+    <#
+    .SYNOPSIS
+    Counts the scripts in the Run Scripts library and how many are approved.
+    .DESCRIPTION
+    Check SCT.REPL.013.
+    READS: SMS_Scripts: ScriptName, ApprovalState, Author. Built-in rows (author "Microsoft", or the CMPivot script)
+    are counted apart from the site's own.
+    DECIDES: always Info. A count of 0 when the library holds no script of the site's own.
+    WHY: Run Scripts is how many teams do on-demand fixes. Each script people still rely on needs a new home in
+    Intune (a platform script or a Remediation run on demand) before the site is retired.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctRunScript -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there);
+    no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined,
+    3 = approved) and the way built-in rows are recognised are assumptions. The result holds script names.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.013'; $name = 'Scripts in the Run Scripts library'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query 'SELECT * FROM SMS_Scripts')
+    $own = New-Object System.Collections.Generic.List[object]
+    $builtIn = 0
+    foreach ($row in $rows) {
+        $scriptName = [string](Get-SctRowValue -Row $row -Name 'ScriptName')
+        $author = [string](Get-SctRowValue -Row $row -Name 'Author')
+        if ($author -eq 'Microsoft' -or $scriptName -eq 'CMPivot') { $builtIn++; continue }
+        $own.Add([pscustomobject]@{ Name = $scriptName; ApprovalState = (Get-SctRowValue -Row $row -Name 'ApprovalState') })
+    }
+    $list = $own.ToArray()
+    $approved = @($list | Where-Object { "$($_.ApprovalState)" -eq '3' }).Count
+    $data = [pscustomobject]@{ Count = $list.Count; Approved = $approved; BuiltIn = $builtIn; Scripts = $list }
+    if ($list.Count -eq 0) { $summary = 'The Run Scripts library holds no script of the site''s own.' }
+    else { $summary = "$($list.Count) script(s) in the Run Scripts library, $approved approved. Each one still in use needs a new home before the site is retired." }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
 function Test-SctAntimalwarePolicy {
     <#
     .SYNOPSIS
@@ -3466,9 +3584,9 @@ function Test-SctSiteServerDisk {
     .SYNOPSIS
     Reports fixed disks on the site server that are low on free space.
     .DESCRIPTION
-    Check SCT.SRV.001. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    Check SCT.SRV.001. Needs ServerWmi access (see Test-SctAccess); returns Investigate with the reason without it.
     READS: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
-    DECIDES: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+    DECIDES: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Investigate when Windows on the server cannot be read.
     WHY: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -3504,8 +3622,8 @@ function Test-SctSiteServerDisk {
                 -Query 'SELECT DeviceID, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3')
     }
     catch {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
-            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary ("Could not run: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
     }
     $data = @(foreach ($disk in $disks) {
             if ([double]$disk.Size -le 0) { continue }   # a disk with no size (empty card reader) says nothing
@@ -3533,9 +3651,9 @@ function Test-SctSiteServerAdministrator {
     .SYNOPSIS
     Lists the members of the local Administrators group on the site server.
     .DESCRIPTION
-    Check SCT.SRV.002. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    Check SCT.SRV.002. Needs ServerWmi access (see Test-SctAccess); returns Investigate with the reason without it.
     READS: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
-    DECIDES: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+    DECIDES: always Info, with the number of members and their names in Data. Investigate when Windows on the server cannot be read.
     WHY: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. The list is what has to be reviewed. Idea from Misconfiguration Manager; no code copied.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -3574,8 +3692,8 @@ function Test-SctSiteServerAdministrator {
         $links = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession -Query $query)
     }
     catch {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
-            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
+            -Summary ("Could not run: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
     }
     # A member comes back as an object reference; its Domain and Name are properties of that reference.
     $members = @(foreach ($link in $links) {
@@ -3600,8 +3718,8 @@ function Invoke-SctAssessment {
     a row with Status Investigate and the message in Summary.
 
     A few checks need more than the SMS Provider (see Get-SctCheck, column Requires). Their access is tested
-    once at the start. If it is missing, a warning names the checks that will be skipped and why, the run
-    carries on, and each of those checks returns a row with Status Skipped and the reason.
+    once at the start. If it is missing, a warning names the checks that cannot run and why, the run
+    carries on, and each of those checks returns a row with Status Investigate and the reason.
 
     Read-only: the module only sends SELECT queries to the SMS Provider. It needs a Configuration Manager role
     that can read the site (Read-only Analyst is the intent; the lowest role that works is not yet confirmed).
@@ -3635,15 +3753,15 @@ function Invoke-SctAssessment {
         $access = Test-SctAccess -SiteServer $SiteServer -CimSession $CimSession
         if (-not $access.ServerWmi) {
             $skipIds = @($needing | Where-Object { $script:SctRequiresTable[$_.Id].Access -eq 'ServerWmi' } | ForEach-Object { $_.Id })
-            Write-Warning ("{0} check(s) will be skipped because Windows on '{1}' cannot be read with this account ({2}): {3}. The other checks continue. Run on the server itself, or with local administrator rights there, to include them." -f $skipIds.Count, $SiteServer, $access.ServerWmiReason, ($skipIds -join ', '))
+            Write-Warning ("{0} check(s) cannot run because Windows on '{1}' cannot be read with this account ({2}): {3}. The other checks continue. Run on the server itself, or with local administrator rights there, to include them." -f $skipIds.Count, $SiteServer, $access.ServerWmiReason, ($skipIds -join ', '))
         }
     }
     foreach ($check in $script:SctCheckTable) {
         $need = $null
         if ($script:SctRequiresTable.ContainsKey($check.Id)) { $need = $script:SctRequiresTable[$check.Id] }
         if ($access -and $need -and -not $access.($need.Access)) {
-            New-SctResult -Id $check.Id -Name $need.Name -Area $need.Area -Status Skipped -SiteCode $SiteCode `
-                -Summary ("Skipped: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
+            New-SctResult -Id $check.Id -Name $need.Name -Area $need.Area -Status Investigate -SiteCode $SiteCode `
+                -Summary ("Could not run: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
             continue
         }
         # One failing check must not stop the others: its error becomes an Investigate row.
@@ -3713,6 +3831,7 @@ function Get-SctCheck {
             Verified   = [bool]$verifiedOn
             VerifiedOn = $verifiedOn
             Requires   = $(if ($script:SctRequiresTable.ContainsKey($check.Id)) { $script:SctRequiresTable[$check.Id].Access } else { 'Provider' })
+            Console    = $(if ($script:SctConsoleTable.ContainsKey($check.Id)) { $script:SctConsoleTable[$check.Id] } else { '(no path recorded)' })
         }
     }
 }
@@ -3891,9 +4010,9 @@ function Export-SctHtmlReport {
             [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
         }
         [void]$builder.AppendLine('</p>')
-        $skipped = @($all | Where-Object { [string]$_.Status -eq 'Skipped' }).Count
+        $skipped = @($all | Where-Object { [string]$_.Status -eq 'Investigate' -and [string]$_.Summary -like 'Could not run:*' }).Count
         if ($skipped -gt 0) {
-            [void]$builder.AppendLine("<p class=`"note`"><strong>$skipped check(s) were skipped because the account lacked the access they need.</strong> Their rows say why. The site was not judged on those points.</p>")
+            [void]$builder.AppendLine("<p class=`"note`"><strong>$skipped check(s) could not run because the account lacked the access they need.</strong> Their rows say why. The site was not judged on those points.</p>")
         }
         # Say plainly how much of the page rests on checks nobody has confirmed on a real site yet.
         $unverified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
@@ -3923,6 +4042,374 @@ function Export-SctHtmlReport {
 }
 
 # Public commands. Keep this list and FunctionsToExport in SccmToolkit.psd1 the same.
+function Get-SctApplicationXml {
+    <#
+    .SYNOPSIS
+    Returns the definition (XML) of one application. Unit tests replace this function.
+    .DESCRIPTION
+    The definition of an application is a lazy property (SDMPackageXML): a query does not fill it, the single
+    object has to be fetched again. That second read cannot go through Get-SctCimData, so it is kept in this
+    one small function, which tests mock.
+
+    Internal: not exported. Read-only.
+    .PARAMETER Application
+    One row of SMS_Application as returned by Get-SctCimData.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)] $Application)
+    $full = $Application | Get-CimInstance -ErrorAction Stop
+    [string]$full.SDMPackageXML
+}
+
+function ConvertFrom-SctApplicationXml {
+    <#
+    .SYNOPSIS
+    Reads the deployment types out of an application definition.
+    .DESCRIPTION
+    Takes the XML that Configuration Manager stores for an application and returns one object per deployment
+    type: its name, technology (MSI, Script, and so on), install and uninstall command lines, content source
+    folder, how it is detected, and whether it installs for the system or the user.
+
+    The XML is read by element name without regard to namespace, and every field is optional: a field that is
+    not found comes back empty instead of failing, because the layout differs between technologies.
+
+    Internal: not exported. Changes nothing.
+    .PARAMETER Xml
+    The application definition (SDMPackageXML).
+    .NOTES
+    NOT VERIFIED against a real application: the lab site has none. The element and argument names
+    (DeploymentType, Technology, Installer, Location, InstallCommandLine, UninstallCommandLine, ExecutionContext,
+    DetectAction/Provider, ProductCode) are from general knowledge of the format.
+    #>
+    [CmdletBinding()]
+    param([string] $Xml)
+    if (-not $Xml) { return }
+    try { $document = [xml]$Xml } catch { return }
+    $first = { param($node, $xpath) $found = $node.SelectSingleNode($xpath); if ($found) { ([string]$found.InnerText).Trim() } else { '' } }
+    foreach ($type in @($document.SelectNodes("//*[local-name()='DeploymentType']"))) {
+        $provider = & $first $type ".//*[local-name()='DetectAction']/*[local-name()='Provider']"
+        $productCode = & $first $type ".//*[local-name()='DetectAction']//*[local-name()='Arg'][@Name='ProductCode']"
+        $detection = $provider
+        if ($provider -eq 'MSI' -and $productCode) { $detection = "MSI product code $productCode" }
+        elseif ($provider -eq 'Local') { $detection = 'Rules (file, registry or installer)' }
+        elseif ($provider -eq 'Script') { $detection = 'Script' }
+        [pscustomobject]@{
+            DeploymentType   = & $first $type "./*[local-name()='Title']"
+            Technology       = & $first $type "./*[local-name()='Technology']"
+            InstallCommand   = & $first $type ".//*[local-name()='InstallAction']//*[local-name()='Arg'][@Name='InstallCommandLine']"
+            UninstallCommand = & $first $type ".//*[local-name()='UninstallAction']//*[local-name()='Arg'][@Name='UninstallCommandLine']"
+            ContentSource    = & $first $type ".//*[local-name()='Contents']/*[local-name()='Content']/*[local-name()='Location']"
+            Detection        = $detection
+            RunsAs           = & $first $type ".//*[local-name()='InstallAction']//*[local-name()='Arg'][@Name='ExecutionContext']"
+        }
+    }
+}
+
+function Export-SctApplicationInventory {
+    <#
+    .SYNOPSIS
+    Exports every application and deployment type, with what is needed to repackage it for Intune.
+    .DESCRIPTION
+    DRAFT (0.14.0): added for the maintainer to try; its shape may change. It has not been run against a
+    site that has applications.
+
+    Read-only. For each current application at the site it writes one row per deployment type: application
+    name, version, publisher, whether it is deployed, retired or superseded, and for the deployment type its
+    technology, install and uninstall command lines, content source folder, detection method and install
+    context. An application whose definition cannot be read still gets a row, with the reason.
+
+    Writes two files into -Path: applications.csv (for Excel) and applications.json. Returns the rows with
+    -PassThru. This is the worklist for repackaging applications as Intune Win32 apps; it does not package or
+    upload anything.
+
+    One extra read per application is needed to get its definition, so it takes longer than a check: allow
+    roughly a second per ten applications.
+    .PARAMETER SiteCode
+    Three-character site code. Found automatically when left out.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server.
+    .PARAMETER Path
+    Folder to write into. Created when missing. Default: .\Output in the folder you run from.
+    .PARAMETER PassThru
+    Also return the rows.
+    .EXAMPLE
+    Export-SctApplicationInventory -Path .\Output
+    .EXAMPLE
+    Export-SctApplicationInventory -PassThru | Where-Object Deployed | Sort-Object Application | Format-Table Application, Technology, InstallCommand
+    .OUTPUTS
+    The two files; with -PassThru, the rows.
+    .NOTES
+    NOT VERIFIED: see ConvertFrom-SctApplicationXml. The files hold application names, command lines and
+    server paths of a site, and command lines sometimes carry licence keys or passwords. Keep them out of
+    public places and out of GitHub.
+    .LINK
+    https://learn.microsoft.com/intune/app-management/deployment/win32
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [string] $Path = (Join-Path (Get-Location) 'Output'),
+        [switch] $PassThru
+    )
+    if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
+    $applications = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT * FROM SMS_Application WHERE IsLatest = 1')
+    $rows = New-Object System.Collections.Generic.List[object]
+    $done = 0
+    foreach ($application in ($applications | Sort-Object LocalizedDisplayName)) {
+        $done++
+        Write-Progress -Activity 'Reading application definitions' -Status "$done of $($applications.Count): $($application.LocalizedDisplayName)" -PercentComplete (100 * $done / [Math]::Max(1, $applications.Count))
+        $common = [ordered]@{
+            Application = [string]$application.LocalizedDisplayName
+            Version     = [string]$application.SoftwareVersion
+            Publisher   = [string]$application.Manufacturer
+            Deployed    = [bool]$application.IsDeployed
+            Retired     = [bool]$application.IsExpired
+            Superseded  = [bool]$application.IsSuperseded
+        }
+        $types = @(); $note = ''
+        try { $types = @(ConvertFrom-SctApplicationXml -Xml (Get-SctApplicationXml -Application $application)) }
+        catch { $note = "Definition not read: $($_.Exception.Message)" }
+        if ($types.Count -eq 0) {
+            if (-not $note) { $note = 'No deployment type found in the definition.' }
+            $types = @([pscustomobject]@{ DeploymentType = ''; Technology = ''; InstallCommand = ''; UninstallCommand = ''; ContentSource = ''; Detection = ''; RunsAs = '' })
+        }
+        foreach ($type in $types) {
+            $row = [ordered]@{}
+            foreach ($key in $common.Keys) { $row[$key] = $common[$key] }
+            foreach ($property in $type.PSObject.Properties) { $row[$property.Name] = $property.Value }
+            $row['Note'] = $note
+            $rows.Add([pscustomobject]$row)
+        }
+    }
+    Write-Progress -Activity 'Reading application definitions' -Completed
+    $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force) }
+    $csv = Join-Path $folder 'applications.csv'; $json = Join-Path $folder 'applications.json'
+    if ($rows.Count -gt 0) { $rows | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 }
+    else { [System.IO.File]::WriteAllText($csv, "Application,Version,Publisher,Deployed,Retired,Superseded,DeploymentType,Technology,InstallCommand,UninstallCommand,ContentSource,Detection,RunsAs,Note`r`n", (New-Object System.Text.UTF8Encoding($false))) }
+    $document = [pscustomobject]@{ Tool = 'SccmToolkit'; SiteCode = $SiteCode; GeneratedAt = (Get-Date).ToString('o'); Applications = $rows.ToArray() }
+    [System.IO.File]::WriteAllText($json, ($document | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "$($applications.Count) application(s), $($rows.Count) row(s) written to $folder (applications.csv, applications.json). Keep these files out of public places."
+    # ToArray: wrapping a generic list in @( ) can fail with "Argument types do not match".
+    if ($PassThru) { $rows.ToArray() }
+    else { Get-Item -LiteralPath $csv, $json }
+}
+
+function Export-SctVerificationSheet {
+    <#
+    .SYNOPSIS
+    Writes a worksheet for comparing a run with the console: each finding, where to look, and a box to tick.
+    .DESCRIPTION
+    DRAFT (0.14.0): added for the maintainer to try; its shape may change.
+
+    Takes the rows of a run and writes one Markdown file. For every check it shows the finding the toolkit
+    reported, the place in the Configuration Manager console where the same thing can be seen, whether the
+    check is already verified, and an empty "Matches?" column to fill in. Checks that are not yet verified
+    come first, because those are the ones worth a look.
+
+    Use it on the first run at any site, and whenever a check is new. A check whose finding matched the console
+    can then be added to $script:SctVerifiedTable by a maintainer (see docs/04-maintaining.md).
+
+    Nothing is contacted: it works from rows in memory or from a saved run. Overwrites an existing file.
+    Returns the file.
+    .PARAMETER Result
+    Result rows. Accepts the pipeline (Invoke-SctAssessment, or Import-SctResult for a saved run).
+    .PARAMETER Path
+    File to write, for example .\verify.md.
+    .EXAMPLE
+    Import-SctResult .\Output\20261207-124214\results.json | Export-SctVerificationSheet -Path .\verify.md
+    .OUTPUTS
+    The file that was written.
+    .NOTES
+    The console paths come from $script:SctConsoleTable and are from general knowledge of the product; they
+    can differ slightly by version. The file holds the findings of a site: keep it out of public places.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true)] $Result,
+        [Parameter(Mandatory = $true)][string] $Path
+    )
+    begin { $all = New-Object System.Collections.Generic.List[object] }
+    process { foreach ($item in @($Result)) { $all.Add($item) } }
+    end {
+        # A pipe or a line break inside a cell would break the Markdown table.
+        $cell = { param($text) (([string]$text) -replace '\|', '/' -replace "`r?`n", ' ').Trim() }
+        $sorted = @($all | Sort-Object -Property @{ Expression = { [bool](Get-SctRowValue -Row $_ -Name 'Verified') } }, @{ Expression = { [string]$_.Area } }, @{ Expression = { [string]$_.Id } })
+        $notVerified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add('# Console comparison worksheet')
+        $lines.Add('')
+        $lines.Add("$($all.Count) checks, $notVerified not yet verified against a live site (listed first). For each row, open the place named under ""Where to look"" and write Yes or No under ""Matches?"". A No is a fault in the toolkit worth reporting.")
+        $lines.Add('')
+        $lines.Add('| Id | Check | The toolkit found | Where to look | Verified | Matches? |')
+        $lines.Add('|---|---|---|---|---|---|')
+        foreach ($row in $sorted) {
+            $where = '(no path recorded)'
+            if ($script:SctConsoleTable.ContainsKey([string]$row.Id)) { $where = $script:SctConsoleTable[[string]$row.Id] }
+            $verified = 'No'
+            $verifiedOn = Get-SctRowValue -Row $row -Name 'VerifiedOn'
+            if ($verifiedOn) { $verified = "Yes ($verifiedOn)" }
+            $lines.Add("| $(& $cell $row.Id) | $(& $cell $row.Name) | $(& $cell $row.Status): $(& $cell $row.Summary) | $(& $cell $where) | $verified |  |")
+        }
+        $lines.Add('')
+        $lines.Add("Written $((Get-Date).ToString('yyyy-MM-dd HH:mm')) by SccmToolkit $($MyInvocation.MyCommand.Module.Version). This file holds findings of a site: keep it out of public places.")
+        $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        [System.IO.File]::WriteAllLines($fullPath, $lines, (New-Object System.Text.UTF8Encoding($false)))
+        Get-Item -LiteralPath $fullPath
+    }
+}
+
+function ConvertTo-SctDocumentHtml {
+    <#
+    .SYNOPSIS
+    Turns the Data of a result row into HTML: a name-and-value table for an object, a table for a list of objects.
+    .DESCRIPTION
+    Internal: not exported. Used by Export-SctSiteDocumentation. Goes at most four levels deep; anything deeper is
+    written as compact JSON text so a page can never grow without end. All text is HTML-encoded.
+    .PARAMETER Value
+    The value to render.
+    .PARAMETER Depth
+    How deep this call is. Callers leave it at 0.
+    #>
+    [CmdletBinding()]
+    param($Value, [int] $Depth = 0)
+    $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+    if ($null -eq $Value) { return '' }
+    if ($Value -is [string] -or $Value -is [ValueType]) { return (& $encode $Value) }
+    if ($Depth -ge 4) { return (& $encode ($Value | ConvertTo-Json -Depth 3 -Compress)) }
+    if ($Value -is [System.Collections.IEnumerable] -and $Value -isnot [System.Collections.IDictionary]) {
+        $items = @($Value)
+        if ($items.Count -eq 0) { return '<span class="note">none</span>' }
+        $simple = @($items | Where-Object { $null -eq $_ -or $_ -is [string] -or $_ -is [ValueType] })
+        if ($simple.Count -eq $items.Count) { return (& $encode ($items -join ', ')) }
+        # A list of objects becomes one table; the columns are the names found on any item, in first-seen order.
+        $columns = New-Object System.Collections.Generic.List[string]
+        foreach ($item in $items) { foreach ($p in @($item.PSObject.Properties)) { if (-not $columns.Contains($p.Name)) { $columns.Add($p.Name) } } }
+        $b = New-Object System.Text.StringBuilder
+        [void]$b.Append('<table><tr>')
+        foreach ($c in $columns) { [void]$b.Append("<th>$(& $encode $c)</th>") }
+        [void]$b.Append('</tr>')
+        foreach ($item in $items) {
+            [void]$b.Append('<tr>')
+            foreach ($c in $columns) {
+                $cell = $null
+                $prop = $item.PSObject.Properties[$c]
+                if ($null -ne $prop) { $cell = $prop.Value }
+                [void]$b.Append("<td>$(ConvertTo-SctDocumentHtml -Value $cell -Depth ($Depth + 1))</td>")
+            }
+            [void]$b.Append('</tr>')
+        }
+        [void]$b.Append('</table>')
+        return $b.ToString()
+    }
+    $pairs = @()
+    if ($Value -is [System.Collections.IDictionary]) { $pairs = @($Value.Keys | ForEach-Object { [pscustomobject]@{ Name = $_; Value = $Value[$_] } }) }
+    else { $pairs = @($Value.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Value = $_.Value } }) }
+    if ($pairs.Count -eq 0) { return '' }
+    $b = New-Object System.Text.StringBuilder
+    [void]$b.Append('<table class="kv">')
+    foreach ($pair in $pairs) { [void]$b.Append("<tr><th>$(& $encode $pair.Name)</th><td>$(ConvertTo-SctDocumentHtml -Value $pair.Value -Depth ($Depth + 1))</td></tr>") }
+    [void]$b.Append('</table>')
+    $b.ToString()
+}
+
+function Export-SctSiteDocumentation {
+    <#
+    .SYNOPSIS
+    Writes a description of the site, as one JSON file and one self-contained HTML page, from the rows of a run.
+    .DESCRIPTION
+    DRAFT (0.14.0): first version, for the maintainer to try; its shape may change.
+
+    The assessment answers "what needs attention". This export answers "what is there": it lays out everything the
+    checks read (the Data of every row) by area, without verdict colours, as a record of the site before it changes.
+    It collects first and renders second: site-documentation.json holds the same content the page shows, so another
+    tool (or a later Word export) can use it without reading the site again.
+
+    It reads nothing from the site itself. What it shows is exactly what the checks of that run read, so it grows
+    whenever a check is added. Rows that could not be read are listed at the end under "Not read".
+    .PARAMETER Result
+    Rows from Invoke-SctAssessment or Import-SctResult.
+    .PARAMETER Path
+    Folder to write site-documentation.json and site-documentation.html to. Created when missing.
+    .PARAMETER Title
+    Heading of the page.
+    .EXAMPLE
+    Export-SctSiteDocumentation -Result (Import-SctResult -Path .\Output\20261207-124200\results.json) -Path .\Output\doc
+    .OUTPUTS
+    One object with the two file paths and the number of rows shown and not read.
+    .NOTES
+    The files hold the site code, server names, account names and collection names: keep them out of public places.
+    Not yet run on the rows of a real site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]] $Result,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [string] $Title = 'Configuration Manager site documentation'
+    )
+    $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+    $read = @($Result | Where-Object { [string]$_.Status -ne 'Investigate' -and [string]$_.Status -ne 'Skipped' })
+    $notRead = @($Result | Where-Object { [string]$_.Status -eq 'Investigate' -or [string]$_.Status -eq 'Skipped' })
+    # Site inventory first: it is the part a reader wants first. The other areas follow by name.
+    $areas = @($read | ForEach-Object { [string]$_.Area } | Sort-Object -Unique)
+    $ordered = @($areas | Where-Object { $_ -eq 'Site inventory' }) + @($areas | Where-Object { $_ -ne 'Site inventory' })
+    $siteCodes = @($Result | ForEach-Object { [string](Get-SctRowValue -Row $_ -Name 'SiteCode') } | Where-Object { $_ } | Sort-Object -Unique)
+    $sections = New-Object System.Collections.Generic.List[object]
+    foreach ($area in $ordered) {
+        $items = @($read | Where-Object { [string]$_.Area -eq $area } | Sort-Object Id | ForEach-Object {
+                [pscustomobject]@{ Id = $_.Id; Name = $_.Name; Summary = $_.Summary; Source = (Get-SctRowValue -Row $_ -Name 'Source'); Verified = [bool](Get-SctRowValue -Row $_ -Name 'Verified'); Data = (Get-SctRowValue -Row $_ -Name 'Data') }
+            })
+        $sections.Add([pscustomobject]@{ Area = $area; Items = $items })
+    }
+    $document = [pscustomobject]@{
+        Title     = $Title
+        SiteCode  = ($siteCodes -join ', ')
+        WrittenAt = (Get-Date).ToString('s')
+        Sections  = $sections.ToArray()
+        NotRead   = @($notRead | Sort-Object Id | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Name = $_.Name; Reason = $_.Summary } })
+    }
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+    $jsonPath = Join-Path $Path 'site-documentation.json'
+    $htmlPath = Join-Path $Path 'site-documentation.html'
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($jsonPath, ($document | ConvertTo-Json -Depth 12), $utf8)
+
+    $b = New-Object System.Text.StringBuilder
+    [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>")
+    [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-bottom:1px solid #d0d0d0}h3{font-size:1rem;margin:1.4rem 0 .2rem}table{border-collapse:collapse;margin:.3rem 0}th,td{border:1px solid #d0d0d0;padding:.25rem .5rem;text-align:left;vertical-align:top;font-size:.85rem}th{background:#f3f3f3}table.kv th{width:16rem}.note{color:#555;font-size:.85rem}.id{color:#555;font-size:.8rem}nav a{margin-right:1rem}</style></head><body>')
+    [void]$b.AppendLine("<h1>$(& $encode $Title)</h1>")
+    [void]$b.AppendLine("<p class=`"note`">Site $(& $encode $document.SiteCode). Written $($document.WrittenAt) from the rows of an assessment run: $($read.Count) item(s) shown, $($notRead.Count) not read. This page records what is there; it does not judge it.</p>")
+    [void]$b.Append('<nav>')
+    $n = 0
+    foreach ($section in $document.Sections) { $n++; [void]$b.Append("<a href=`"#s$n`">$(& $encode $section.Area)</a>") }
+    [void]$b.AppendLine('</nav>')
+    $n = 0
+    foreach ($section in $document.Sections) {
+        $n++
+        [void]$b.AppendLine("<h2 id=`"s$n`">$(& $encode $section.Area)</h2>")
+        foreach ($item in $section.Items) {
+            $mark = ''
+            if (-not $item.Verified) { $mark = ' <span class="note">(read by a check not yet confirmed against the console)</span>' }
+            [void]$b.AppendLine("<h3>$(& $encode $item.Name) <span class=`"id`">$(& $encode $item.Id)</span>$mark</h3>")
+            [void]$b.AppendLine("<p>$(& $encode $item.Summary)</p>")
+            [void]$b.AppendLine((ConvertTo-SctDocumentHtml -Value $item.Data))
+        }
+    }
+    if ($document.NotRead.Count -gt 0) {
+        [void]$b.AppendLine('<h2>Not read</h2><table><tr><th>Id</th><th>Item</th><th>Reason</th></tr>')
+        foreach ($row in $document.NotRead) { [void]$b.AppendLine("<tr><td>$(& $encode $row.Id)</td><td>$(& $encode $row.Name)</td><td>$(& $encode $row.Reason)</td></tr>") }
+        [void]$b.AppendLine('</table>')
+    }
+    [void]$b.AppendLine('</body></html>')
+    [IO.File]::WriteAllText($htmlPath, $b.ToString(), $utf8)
+    [pscustomobject]@{ Json = $jsonPath; Html = $htmlPath; Shown = $read.Count; NotRead = $notRead.Count }
+}
+
 function Export-SctCombinedReport {
     <#
     .SYNOPSIS
@@ -4066,7 +4553,7 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctCloudClientSetting, Test-SctMaintenanceTask,
     Test-SctActiveDirectoryPublishing, Test-SctClientVersion, Test-SctHierarchy, Test-SctSiteSystemRole, Test-SctProviderAndDatabase,
     Test-SctCollection, Test-SctClientSetting, Test-SctConfigurationBaseline, Test-SctOsDeploymentContent, Test-SctEntraConnection,
-    Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy,
+    Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory

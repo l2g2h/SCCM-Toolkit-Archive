@@ -66,7 +66,7 @@ In rough order. Each item is decided with the maintainer before it is built.
 3. Skip handling is built (0.10.0) with the first two checks that read Windows on the site server. Next of this kind: the other site systems (not only the site server), SQL Server checks (a second kind of access), registry-based hardening settings.
 4. The rest of the 42-item check list (Medium and Low items), and more site operations checks.
 5. Site documentation export (a written description of the site, for the record before decommission).
-6. Client health checks, written new from a check list. The candidate list and what it is waiting for are in [09-device-side-plan.md](09-device-side-plan.md).
+6. Client health checks: first version built as the device module, 16 checks and five opt-in repairs, not yet run on a real device: [10-device-checks.md](10-device-checks.md). The research behind it is in [09-device-side-plan.md](09-device-side-plan.md).
 
 **Microsoft 365 side (planned as a Maester pack, separate repository)**
 

@@ -2,6 +2,27 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Device module 0.1.0 (unreleased, not yet run on a real device)
+
+- New module `src/SccmToolkit.Device`: 16 checks that run on a Windows device (`SCT.DEV.001` to `016`): client
+  health, co-management, join state, certificates, readiness to remove the client.
+- Five repairs (ClientService, WmiRepository, DependentService, HardwareInventory, ProvisioningMode). None runs
+  unless named with `-Repair`; a settings file cannot switch one on; `-WhatIf` is honoured.
+- `Export-SctDeviceScript` writes self-contained files for Intune Remediations, an Intune Win32 app, Configuration
+  Manager Run Scripts, a Configuration Manager package, or Group Policy, holding only the repairs named.
+- Results: local `results.json` and `device.log`; optional file share copy and https post, both off by default.
+- `-Force` (run and export): the repairs that were named run on every device, not only where the check found the
+  problem. `-Force` without `-Repair` runs nothing.
+- Client removal, each step only when named: check `SCT.DEV.017` (report of leftovers), `RemoveClient` (the
+  supported `ccmsetup.exe /uninstall` plus verification), and `RemoveClientFolders`, `RemoveClientRegistry`,
+  `RemoveClientCertificates` (leftover clean-up, refused while the client is installed). 17 checks now.
+- A `Repair` line in the DEFAULTS block at the top of the script names repairs for every run. A settings file
+  still cannot.
+- `Export-SctDeviceReport`: one HTML page and one CSV from a folder or share of device results files.
+- Exported files are kept under Intune's 200 KB limit for platform scripts by a test.
+- Documentation: `docs/10-device-checks.md` (reference), `docs/11-walkthrough.md` (start to finish),
+  `docs/12-lab-test-plan.md` (lab test plan), and a section on the front page. Tests: `tests/SccmToolkit.Device.Tests.ps1`.
+
 ## 0.13.0 (2026-12-07)
 
 Six checks now give a verdict instead of a bare fact, as decided by the maintainer after reading how other tools treat each setting.

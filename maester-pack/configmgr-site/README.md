@@ -47,7 +47,7 @@ The test files are **generated**. Do not edit them. After adding or renaming a s
 ## Provisional, for the maintainer to confirm
 
 - The pack's code `CMSITE`, its Id `l2g2h.configmgr-site` and this folder name.
-- The shape of the test Id: `MP.CMSITE.SITE001` for `SCT.SITE.001` (Maester does not allow a dot after the code).
+- The shape of the test Id: `MP.CMSITE.SITE001` for `SCT.SITE.001` (Maester reads everything between `MP.` and the last dot as the pack's code, so `MP.CMSITE.SITE.001` would belong to a pack coded `CMSITE.SITE`).
 - One pack beside the migration pack, rather than adding these tests to it.
 - Tags cannot say Fail or Warning (a tag is fixed when the test is written); the result text does.
 

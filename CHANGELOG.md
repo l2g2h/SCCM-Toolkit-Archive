@@ -11,6 +11,11 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - Pack run script: `-IntuneOnly` runs the 31 Intune and Entra tests and leaves the imported site tests out.
 - Pack 0.5.1: the imported site tests carry their severity in the test itself (the check's priority), so
   Maester's list of tests shows it before a run. A row that only informs therefore also shows that priority.
+- Pack run script: `-MaesterReport` (off unless given; maintainer's decision) also writes Maester's own HTML
+  report. It installs the pack from the local folder into the run folder and runs it once through
+  `Invoke-Maester`; telemetry is off for the run. The pack README also gives the usual route for a Maester
+  pack (install from a release, then `Invoke-Maester -Pack CMMIG`), untried until a release exists.
+  New offline check in the workflow: `tests/MaesterReport.OfflineRun.ps1`.
 - `docs/17-report-scenarios.md`: the scenarios and twelve points to look at again after more runs. Roadmap
   item 13.
 - Removed from the repository on the maintainer's instruction: the page that reviewed other Maester packs
@@ -24,7 +29,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - **Fix ratings**: the 26 site checks that can end in a finding carry Maester's UserImpact and ImplementationCost,
   each value set by the maintainer.
 - Run script: `-SiteResultsPath <results.json>` gives the imported tests their file; `-SiteOnly` runs only them,
-  with no sign-in. Maester's own HTML report is not built (it needs the pack installed; open decision).
+  with no sign-in. Maester's own HTML report: see `-MaesterReport` in the entry above.
 - Site module 0.14.2: the combined page leaves out the pack's imported site rows, which it already shows from the
   site's own results file.
 

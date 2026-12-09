@@ -91,7 +91,40 @@ How the toolkit's words appear in Maester (maintainer's decision 2026-12-08, "us
 
 These test files are **generated**; do not edit them. After adding or renaming a site check run `.\tools\Build-SctMaesterPack.ps1` and commit the result. Each check keeps its number for good (`tools/site-check-numbers.json`). `tests/SccmSitePack.Tests.ps1` fails until the pack matches the module, and `tests/SitePack.OfflineRun.ps1` runs the tests inside Maester against a made-up file and checks every line of the table above.
 
-**Not built: Maester's own HTML report for this pack.** Maester writes its interactive report only through `Invoke-Maester`, and that command loads a pack's helpers only when the pack is installed (`Install-MtPack`, from a release or from a local folder). Installing writes to a pack store and a lock file on the computer, in the project folder or the user profile; which one, and whether the run script should do it, is the maintainer's open decision. Until then the run script writes `results.json`, `results.csv` and `summary.md`.
+## Maester's own report
+
+Maester writes its interactive HTML report only through `Invoke-Maester`, and that command loads a pack's helper functions only when the pack is **installed**. There are two ways to get there. Both are off unless you ask.
+
+### The usual way for a Maester pack: install it, then run Maester
+
+This is how every pack listed on [packs.maester.cloud](https://packs.maester.cloud) is used. It needs a published release of this repository. **Not yet tried: no release exists yet.**
+
+```powershell
+# Once per run folder. Shows what the pack can reach and asks before it installs.
+$env:MAESTER_DISABLE_TELEMETRY = '1'      # leave out to let Maester count the install (see below)
+Install-MtPack l2g2h/SCCM-Toolkit/maester-pack/configmgr-migration
+
+# Each run.
+Connect-Maester -Service Graph -IncludePreview
+Invoke-Maester -Pack CMMIG -SkipBuiltIn -DisableTelemetry
+```
+
+- A release must be 72 hours old before `Install-MtPack` takes it without `-IncludeRecent` (Maester's cooldown).
+- `Install-MtPack` writes `maester-config.json` and `maester-packs.lock.json` to the folder you run from (or to `.maester` in your user profile) and copies the pack into Maester's pack store.
+- Telemetry, from Maester's own help: installing from a public repository sends one anonymous event (the pack's source and commit and a random installation ID) unless `MAESTER_DISABLE_TELEMETRY` is `1`. `Invoke-Maester` sends start and end events unless `-DisableTelemetry` is given. Use both switches for a client tenant.
+- To include a site assessment, put its `results.json` in the folder you run from, or set `ConfigMgrSite.ResultsPath` in `maester-config.json` under `GlobalSettings`.
+
+### From a downloaded copy of this repository: `-MaesterReport`
+
+```powershell
+.\Invoke-CmMigrationPack.ps1 -MaesterReport
+```
+
+The run script installs the pack from this repository's folder into the folder you run from, runs it once through `Invoke-Maester -Pack CMMIG -SkipBuiltIn`, and writes Maester's report into a `maester` folder inside the run folder, next to its own `results.json`, `results.csv` and `summary.md`. It works with `-SiteOnly`, `-IntuneOnly` and `-SiteResultsPath`; with the first two, Maester's report lists the tests left out as "not run".
+
+What it leaves behind: `maester-config.json` and `maester-packs.lock.json` in the folder you run from (both name the path of this repository on your computer; do not commit or share them), and a copy of the pack under `.maester\packs` in your user profile. Nothing is sent anywhere: a local folder is not reported by `Install-MtPack`, and the script switches Maester's telemetry off for the run.
+
+Tried with made-up data only (the workflow runs it on Windows with PowerShell 7 on every pull request: `tests\MaesterReport.OfflineRun.ps1`). Not yet tried against a tenant or in Windows PowerShell 5.1.
 
 ## Run it
 

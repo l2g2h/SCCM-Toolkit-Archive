@@ -86,7 +86,7 @@ In rough order. Each item is decided with the maintainer before it is built.
     - Maester's own HTML report for the pack: needs the pack installed where it runs (`Install-MtPack`), which writes to a pack store and a lock file. The maintainer decides where; nothing is built.
     - A live connector, so Maester reads the site itself. This needs the site module to be installable where Maester runs, which means publishing it to the PowerShell Gallery. The Gallery is free; it needs an account, an API key and a manifest with a version, description, author and licence link; no code-signing certificate is required. The maintainer publishes; the key is never stored in this repository.
     - Listing the pack on the Maester Packs index (a repository admin signs in at packs.maester.cloud and picks the pack folder; it needs a GitHub release).
-13. Reports for three scenarios (site alone, site and Intune while co-managed, Intune alone after the move). First version built 2026-12-08: `Export-SccmReportSet.ps1 -Scenario`, the new Intune page, `-IntuneOnly` on the pack's run script. **To be looked at again as more runs are done** (maintainer, 2026-12-08); the twelve design points and what the older tools do are in [docs/17](17-report-scenarios.md).
+13. Reports for three scenarios (site alone, site and Intune while co-managed, Intune alone after the move). First version built 2026-12-08: `Export-SccmReportSet.ps1 -Scenario`, the new Intune page, `-IntuneOnly` on the pack's run script. **To be looked at again as more runs are done** (maintainer, 2026-12-08); the twelve design points are in [docs/17](17-report-scenarios.md).
 
 ## How to move an item from "not proven" to "proven"
 

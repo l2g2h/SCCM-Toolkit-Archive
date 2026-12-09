@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what was decided, by whom, and the reason, so a later change can be weighed against it instead of rediscovering it. "Maintainer" is the repository owner. Entries marked **convention** were chosen by the assistant while building and have not been explicitly approved; they are the first things to question.
 
+## 2026-12-09
+
+- **What the repository says about other projects.** Pages that review or compare other people's tools are kept outside the repository (two were removed). The sources and licences page ([06-sources-and-licences.md](06-sources-and-licences.md)), the credit lines in checks ("Idea from ...; no code copied") and the notes that say where a default number came from **stay**: they are the public record that ideas were used and nothing was copied, and several mark a check as resting on something Microsoft does not document. Earlier versions in the history are left as they are.
+- **Maester's own report** is an opt-in: `Invoke-CmMigrationPack.ps1 -MaesterReport`. Off by default, telemetry off. The usual route for a Maester pack (install from a release, then run Maester) is in the pack's README.
+
 ## 2026-12-05
 
 **Superseded on 2026-12-07 for the access case: since 0.14.0 a check the account lacks access for is `Investigate` ("Could not run: ..."), the same as in the pack; `Skipped` means nothing to judge.** (Maintainer.) The earlier decision read: **On-premises status words: `Skipped` stays for "the account lacks access"; `Error` becomes `Investigate`.** (Maintainer.) `Investigate` means the check could not read what it needs or something went wrong in it, so a person has to look; it says nothing about the site. Both halves of the toolkit now use Investigate for "could not judge". One difference remains and is the maintainer's to settle: in the pack a missing *permission* also ends as Investigate, while on-premises missing *access* ends as Skipped.

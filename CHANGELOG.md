@@ -2,7 +2,21 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
-## What to do for site findings: site module 0.17.2, Word module 0.3.0, pack 0.5.3 (unreleased)
+## Site documentation, first version: site module 0.18.0, pack 0.5.4 (unreleased, not yet read from a live site)
+
+- New `Get-SctSiteInventory` and `Export-SctSiteInventory`: the site listed object by object, 30 listings in four groups
+  (what must be rebuilt in Intune; who gets what; Windows updates; the site itself). A front page, a page per group, and
+  a CSV (the page's columns) and a JSON file (every property read) per listing. Read-only. See
+  `docs/18-site-documentation.md`.
+- `Invoke-SccmAssessment.ps1` writes it into `<run folder>\documentation` on every run; `-NoDocumentation` leaves it
+  out (maintainer's choices).
+- A listing that cannot be read says why and does not stop the others; a column whose property the site lacks is
+  named, not hidden. Every listing is unverified.
+- Not listed yet: task sequence steps, collection membership rules, client setting values, maintenance window
+  schedules, discovery settings.
+- Pack 0.5.4: a banner image for the pack index (`assets/banner.png`). No test changed.
+
+## What to do for site findings: site module 0.17.2, Word module 0.3.0, pack 0.5.3 (released as v0.1.0-preview.1)
 
 - A "what to do" text for each of the 26 site checks
   that can end in Fail or Warning, written from the Microsoft pages the checks already cite, each ending with its

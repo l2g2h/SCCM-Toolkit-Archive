@@ -8,6 +8,7 @@ WHAT IT DOES, in five numbered steps that are shown on screen as they happen:
   2. Shows who is running it and against which server.
   3. Connects to the SMS Provider and finds the site code.
   4. Runs every check, printing one line per check as it finishes.
+  4b. Reads the full listings for the site documentation (unless -NoDocumentation).
   5. Writes the results to <OutputRoot>\<yyyyMMdd-HHmmss>\ and prints a summary.
 
 WHAT IT CHANGES: nothing on the site. It only reads. On this computer it creates the Output folder and the
@@ -44,6 +45,13 @@ Heading of the HTML page. Default: "Configuration Manager assessment".
 .PARAMETER Quiet
 Show only the final summary instead of every step and check.
 
+.PARAMETER NoDocumentation
+Leave out the site documentation. By default every run also reads the full listings of the site (applications
+with deployment types, packages, task sequences, collections, deployments, update settings, roles, boundaries,
+administrators and more) and writes them to <run folder>\documentation: a front page, a page per group, and
+a CSV and a JSON file per listing. That takes extra reads and extra time (about a second per ten applications);
+use this switch for a quick run.
+
 .PARAMETER PassThru
 Also return the result rows, to keep working with them in the same session.
 
@@ -70,7 +78,8 @@ param(
     [string] $OutputRoot = (Join-Path (Get-Location) 'Output'),
     [string] $Title = 'Configuration Manager assessment',
     [switch] $Quiet,
-    [switch] $PassThru
+    [switch] $PassThru,
+    [switch] $NoDocumentation
 )
 
 Set-StrictMode -Version 2.0
@@ -156,6 +165,20 @@ try {
     }
     if (-not $Quiet) { Write-Progress -Activity 'SCCM-Toolkit assessment' -Completed }
     Write-Step "      Done. ($(Get-Elapsed))"
+
+    # ---- The full listings for the site documentation (on unless -NoDocumentation) ---------------------
+    # Read here, while the connection is open. A failure never stops the assessment: it is reported and
+    # the run goes on without the documentation.
+    $inventory = $null
+    if (-not $NoDocumentation) {
+        Write-Step "      Reading the full listings for the site documentation (applications take longest; -NoDocumentation leaves this out)"
+        try {
+            $inventory = Get-SctSiteInventory @common -SiteCode $SiteCode
+            $notRead = @($inventory.Listings | Where-Object { $_.Status -eq 'NotRead' }).Count
+            Write-Step "      $(@($inventory.Listings).Count) listings read, $notRead could not be read. ($(Get-Elapsed))"
+        }
+        catch { Write-Warning "The site documentation could not be read and is left out: $($_.Exception.Message)" }
+    }
 }
 finally {
     if ($session) { Remove-CimSession $session }
@@ -181,6 +204,11 @@ $results | ForEach-Object {
         Data = ($_.Data | ConvertTo-Json -Depth 6 -Compress); CheckedAt = ([datetime]$_.CheckedAt).ToString('o')
     }
 } | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
+
+$documentation = $null
+if ($null -ne $inventory) {
+    $documentation = $inventory | Export-SctSiteInventory -Path (Join-Path $folder 'documentation') -Title "${Title}: site documentation"
+}
 
 $counts = [ordered]@{}
 foreach ($status in @('Fail', 'Warning', 'Investigate', 'Skipped', 'Info', 'Pass')) {
@@ -208,6 +236,9 @@ $lines.Add('')
 $lines.Add('- `assessment.html`: the report to read or send')
 $lines.Add('- `results.json`: for `Import-SctResult` and `Compare-SctResult`')
 $lines.Add('- `results.csv`: the same rows for Excel')
+if ($documentation) {
+    $lines.Add('- `documentation\index.html`: the site documentation, object by object (applications, collections, updates, the site itself), with a CSV and a JSON file per listing in `documentation\data`')
+}
 $lines.Add('')
 $lines.Add('These files hold server names, the site code and sometimes account names. Keep them out of public places.')
 [System.IO.File]::WriteAllLines($summaryPath, $lines, (New-Object System.Text.UTF8Encoding($false)))
@@ -223,6 +254,7 @@ if ($couldNotRun -gt 0) {
 }
 Write-Step "Results: $folder" -Always
 Write-Step "Open:    $htmlPath" -Always
+if ($documentation) { Write-Step "Site documentation: $($documentation.Index) ($($documentation.Read) listings with rows, $($documentation.Empty) empty, $($documentation.NotRead) not read)" -Always }
 Write-Step 'These files hold server names and the site code. Keep them out of public places.' -Always
 
 if ($PassThru) { $results }

@@ -20,6 +20,7 @@ Written so that someone who has never seen this project, including the maintaine
 | [14-update-scan-source.md](14-update-scan-source.md) | Windows Update scan source: what the device check reports and which Intune or Group Policy setting changes it |
 | [15-engagement-checklist.md](15-engagement-checklist.md) | Checklist for using the toolkit at a customer: what is safe today, before, during, after |
 | [17-report-scenarios.md](17-report-scenarios.md) | The three report sets (site, co-management, Intune alone) and what to look at again after more runs |
+| [18-site-documentation.md](18-site-documentation.md) | The site listed object by object, as the starting point of a migration: what is written, how to read it, how to add a listing |
 | [../maester-pack/configmgr-migration/README.md](../maester-pack/configmgr-migration/README.md) | The pack itself: its tests, how to run it, how it is built, how to add a test |
 
 Also in the repository root: [README.md](../README.md) (short start page), [CONTRIBUTING.md](../CONTRIBUTING.md), [CHANGELOG.md](../CHANGELOG.md), [LICENSE](../LICENSE).

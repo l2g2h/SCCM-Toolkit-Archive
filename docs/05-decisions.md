@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what was decided, by whom, and the reason, so a later change can be weighed against it instead of rediscovering it. "Maintainer" is the repository owner. Entries marked **convention** were chosen by the assistant while building and have not been explicitly approved; they are the first things to question.
 
+## 2026-12-10
+
+- **Site documentation, layout** (maintainer): a page per group with a front page; the fields needed to rebuild or decide on the page and every property in the data files; written on every assessment run, with `-NoDocumentation` to skip.
+- **Release and pack listing** (maintainer): the release tagged `v0.1.0-preview.1` was changed from a pre-release to a full release so that Maester's pack index and `Install-MtPack` see it (both ignore pre-releases), and the pack was published to packs.maester.cloud with the code `CMMIG`. The release notes keep the warning that nothing is proven on a production site yet.
+
 ## 2026-12-09
 
 - **What the repository says about other projects.** Pages that review or compare other people's tools are kept outside the repository (two were removed). The sources and licences page ([06-sources-and-licences.md](06-sources-and-licences.md)), the credit lines in checks ("Idea from ...; no code copied") and the notes that say where a default number came from **stay**: they are the public record that ideas were used and nothing was copied, and several mark a check as resting on something Microsoft does not document. Earlier versions in the history are left as they are.

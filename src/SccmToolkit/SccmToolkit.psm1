@@ -4366,6 +4366,363 @@ function ConvertTo-SctDocumentHtml {
     $b.ToString()
 }
 
+# ---- Full site documentation ("list everything"), roadmap item 15 -----------------------------------------
+# One entry per listing. The engine (Get-SctSiteInventory) sends the query, keeps EVERY property that comes back
+# for the data file, and shows the Fields on the page. Field = property name, then the column heading.
+# Maintainer's choices (2026-12-10): four groups, a page per group with an index; migration fields on the page and
+# everything in the data file; written on every assessment run unless -NoDocumentation.
+# NONE of these listings has been read on a live site by this toolkit: class and property names are from
+# Microsoft's SMS Provider reference and from what the checks already read. A class that is missing gives a listing
+# marked "could not be read"; a property that is missing gives an empty column, named in the listing's note.
+# To add a listing: add an entry here, add made-up rows for it to tests/SccmSiteInventory.Tests.ps1, nothing else.
+$script:SctInventoryGroup = [ordered]@{
+    Rebuild = 'What must be rebuilt in Intune'
+    Assign  = 'Who gets what'
+    Updates = 'Windows updates'
+    Site    = 'The site itself'
+}
+$script:SctInventoryTable = @(
+    # --- What must be rebuilt in Intune
+    @{ Key = 'applications'; Group = 'Rebuild'; Title = 'Applications and deployment types'; Special = 'Applications'
+        Why = 'Each deployment type becomes an Intune Win32 or line-of-business app: its install command, detection and content are the work list.'
+        Fields = @('Application', 'Application', 'Version', 'Version', 'Publisher', 'Publisher', 'Deployed', 'Deployed', 'Retired', 'Retired', 'Superseded', 'Superseded', 'DeploymentType', 'Deployment type', 'Technology', 'Technology', 'InstallCommand', 'Install command', 'UninstallCommand', 'Uninstall command', 'ContentSource', 'Content source', 'Detection', 'Detection', 'RunsAs', 'Runs as', 'Note', 'Note') }
+    @{ Key = 'packages'; Group = 'Rebuild'; Title = 'Packages'; Query = 'SELECT * FROM SMS_Package WHERE PackageType = 0'; Sort = 'Name'
+        Why = 'Classic packages have no detection method; each needs one written when it becomes an Intune app, or is dropped.'
+        Fields = @('Name', 'Package', 'Version', 'Version', 'Manufacturer', 'Publisher', 'PackageID', 'Package ID', 'PkgSourcePath', 'Source folder', 'IsPredefinedPackage', 'Built in', 'LastRefreshTime', 'Last updated') }
+    @{ Key = 'programs'; Group = 'Rebuild'; Title = 'Programs of packages'; Query = 'SELECT * FROM SMS_Program'; Sort = 'PackageID'
+        Why = 'The command line a package runs. Match on Package ID with the package list.'
+        Fields = @('PackageID', 'Package ID', 'ProgramName', 'Program', 'CommandLine', 'Command line', 'Comment', 'Comment') }
+    @{ Key = 'task-sequences'; Group = 'Rebuild'; Title = 'Task sequences'; Query = 'SELECT * FROM SMS_TaskSequencePackage'; Sort = 'Name'
+        Why = 'Operating system deployment is replaced by Windows Autopilot; other task sequences become apps or scripts. The steps of each are not listed yet.'
+        Fields = @('Name', 'Task sequence', 'PackageID', 'Package ID', 'Description', 'Description', 'BootImageID', 'Boot image', 'LastRefreshTime', 'Last updated') }
+    @{ Key = 'scripts'; Group = 'Rebuild'; Title = 'Scripts (Run Scripts)'; Query = 'SELECT * FROM SMS_Scripts'; Sort = 'ScriptName'
+        Why = 'Each becomes an Intune platform script or a Remediation run on demand.'
+        Fields = @('ScriptName', 'Script', 'Author', 'Author', 'ApprovalState', 'Approval state', 'LastUpdateTime', 'Last updated') }
+    @{ Key = 'baselines'; Group = 'Rebuild'; Title = 'Configuration baselines'; Query = 'SELECT * FROM SMS_ConfigurationBaselineInfo'; Sort = 'LocalizedDisplayName'
+        Why = 'Each deployed baseline becomes a compliance policy, a settings catalog profile or a Remediation.'
+        Fields = @('LocalizedDisplayName', 'Baseline', 'IsEnabled', 'Enabled', 'IsAssigned', 'Deployed', 'AssignedCount', 'Deployments', 'DateLastModified', 'Last changed', 'LastModifiedBy', 'Changed by') }
+    @{ Key = 'configuration-policies'; Group = 'Rebuild'; Title = 'Configuration policies'; Query = 'SELECT * FROM SMS_ConfigurationPolicy'; Sort = 'LocalizedDisplayName'
+        Why = 'Settings policies made in the console (for example co-management, Windows Hello, BitLocker, firewall). Each needs its Intune counterpart.'
+        Fields = @('LocalizedDisplayName', 'Policy', 'LocalizedDescription', 'Description', 'IsAssigned', 'Deployed', 'DateLastModified', 'Last changed') }
+    @{ Key = 'antimalware'; Group = 'Rebuild'; Title = 'Antimalware policies'; Query = 'SELECT * FROM SMS_AntimalwareSettings'; Sort = 'Priority'
+        Why = 'Each becomes a Microsoft Defender Antivirus policy in Intune endpoint security.'
+        Fields = @('Name', 'Policy', 'Description', 'Description', 'Priority', 'Priority', 'AssignmentCount', 'Deployments') }
+    @{ Key = 'boot-images'; Group = 'Rebuild'; Title = 'Boot images'; Query = 'SELECT * FROM SMS_BootImagePackage'; Sort = 'Name'
+        Why = 'Needed only while task sequences still run; retired with imaging.'
+        Fields = @('Name', 'Boot image', 'PackageID', 'Package ID', 'Version', 'Version', 'Architecture', 'Architecture', 'PkgSourcePath', 'Source') }
+    @{ Key = 'os-images'; Group = 'Rebuild'; Title = 'Operating system images'; Query = 'SELECT * FROM SMS_ImagePackage'; Sort = 'Name'
+        Why = 'Replaced by Windows Autopilot with the image the device ships with.'
+        Fields = @('Name', 'Image', 'PackageID', 'Package ID', 'Version', 'Version', 'PkgSourcePath', 'Source') }
+    @{ Key = 'driver-packages'; Group = 'Rebuild'; Title = 'Driver packages'; Query = 'SELECT * FROM SMS_DriverPackage'; Sort = 'Name'
+        Why = 'Drivers move to Windows Update driver policies in Intune.'
+        Fields = @('Name', 'Driver package', 'PackageID', 'Package ID', 'Version', 'Version', 'PkgSourcePath', 'Source') }
+    # --- Who gets what
+    @{ Key = 'collections'; Group = 'Assign'; Title = 'Collections'; Query = 'SELECT * FROM SMS_Collection'; Sort = 'Name'
+        Why = 'Collections that have deployments become Microsoft Entra groups or Intune filters. The membership rules of each are not listed yet.'
+        Fields = @('Name', 'Collection', 'CollectionID', 'Collection ID', 'CollectionType', 'Type (1 user, 2 device)', 'MemberCount', 'Members', 'LimitToCollectionName', 'Limited to', 'RefreshType', 'Refresh type', 'IsBuiltIn', 'Built in', 'ServiceWindowsCount', 'Maintenance windows', 'CollectionVariablesCount', 'Variables', 'Comment', 'Comment') }
+    @{ Key = 'deployments'; Group = 'Assign'; Title = 'Deployments'; Query = 'SELECT * FROM SMS_DeploymentSummary'; Sort = 'CollectionName'
+        Why = 'What is deployed to which collection: the assignments to recreate in Intune.'
+        Fields = @('SoftwareName', 'What', 'CollectionName', 'Collection', 'CollectionID', 'Collection ID', 'FeatureType', 'Kind (number)', 'DeploymentIntent', 'Intent (1 required, 2 available)', 'NumberTargeted', 'Targeted', 'NumberSuccess', 'Success', 'NumberErrors', 'Errors', 'DeploymentTime', 'Deployed on') }
+    @{ Key = 'client-settings'; Group = 'Assign'; Title = 'Client settings'; Query = 'SELECT * FROM SMS_ClientSettings'; Sort = 'Priority'
+        Why = 'Custom client settings show what the organisation changed from the defaults. The value of each setting is not listed yet.'
+        Fields = @('Name', 'Client settings', 'Description', 'Description', 'Type', 'Type (0 default, 1 device, 2 user)', 'Priority', 'Priority', 'Enabled', 'Enabled', 'AssignmentCount', 'Deployments') }
+    # --- Windows updates
+    @{ Key = 'update-sync'; Group = 'Updates'; Title = 'Software update point synchronization'; Query = 'SELECT * FROM SMS_SUPSyncStatus'; Sort = 'WSUSServerName'
+        Why = 'Whether the site still synchronizes updates, and when it last did.'
+        Fields = @('WSUSServerName', 'Server', 'SiteCode', 'Site', 'LastSyncState', 'Last state', 'LastSyncErrorCode', 'Last error', 'LastSuccessfulSyncTime', 'Last success') }
+    @{ Key = 'update-categories'; Group = 'Updates'; Title = 'Products and classifications synchronized'; Query = 'SELECT * FROM SMS_UpdateCategoryInstance WHERE IsSubscribed = 1'; Sort = 'LocalizedCategoryInstanceName'
+        Why = 'What the site patches today: the scope to cover with update rings, feature and driver policies or Windows Autopatch.'
+        Fields = @('LocalizedCategoryInstanceName', 'Name', 'CategoryTypeName', 'Kind') }
+    @{ Key = 'update-groups'; Group = 'Updates'; Title = 'Software update groups'; Query = 'SELECT * FROM SMS_AuthorizationList'; Sort = 'LocalizedDisplayName'
+        Why = 'How updates are grouped and released today.'
+        Fields = @('LocalizedDisplayName', 'Update group', 'LocalizedDescription', 'Description', 'IsDeployed', 'Deployed', 'NumberOfCollectionsDeployed', 'Collections', 'DateCreated', 'Created', 'DateLastModified', 'Last changed') }
+    @{ Key = 'update-packages'; Group = 'Updates'; Title = 'Software update deployment packages'; Query = 'SELECT * FROM SMS_SoftwareUpdatesPackage'; Sort = 'Name'
+        Why = 'Content the site holds for updates; removed with the software update point.'
+        Fields = @('Name', 'Deployment package', 'PackageID', 'Package ID', 'PkgSourcePath', 'Source folder', 'LastRefreshTime', 'Last updated') }
+    @{ Key = 'auto-deployment-rules'; Group = 'Updates'; Title = 'Automatic deployment rules and servicing plans'; Query = 'SELECT * FROM SMS_AutoDeployment'; Sort = 'Name'
+        Why = 'The automation to replace with update rings and deadlines.'
+        Fields = @('Name', 'Rule', 'Description', 'Description', 'AutoDeploymentEnabled', 'Enabled', 'IsServicingPlan', 'Servicing plan', 'CollectionID', 'Collection ID', 'LastRunTime', 'Last run', 'LastErrorCode', 'Last error') }
+    @{ Key = 'third-party-catalogs'; Group = 'Updates'; Title = 'Third-party update catalogs'; Query = 'SELECT * FROM SMS_ISVCatalogs'; Sort = 'PublisherName'
+        Why = 'Third-party patching has no direct Intune equivalent; each catalog needs a decision.'
+        Fields = @('PublisherName', 'Publisher', 'CatalogName', 'Catalog', 'SubscriptionState', 'Subscribed', 'LastSyncTime', 'Last sync') }
+    # --- The site itself
+    @{ Key = 'sites'; Group = 'Site'; Title = 'Sites'; Query = 'SELECT * FROM SMS_Site'; Sort = 'SiteCode'
+        Why = 'The hierarchy to retire, in order: secondary sites, then primaries, then a central administration site.'
+        Fields = @('SiteCode', 'Site', 'SiteName', 'Name', 'Type', 'Type (1 secondary, 2 primary, 4 central)', 'ReportingSiteCode', 'Reports to', 'Version', 'Version', 'BuildNumber', 'Build', 'ServerName', 'Server', 'InstallDir', 'Installed in') }
+    @{ Key = 'site-system-roles'; Group = 'Site'; Title = 'Site system roles'; Query = 'SELECT * FROM SMS_SystemResourceList'; Sort = 'ServerName'
+        Why = 'Every role on every server: the list to remove one by one at decommission.'
+        Fields = @('ServerName', 'Server', 'RoleName', 'Role', 'SiteCode', 'Site') }
+    @{ Key = 'distribution-points'; Group = 'Site'; Title = 'Distribution points'; Query = 'SELECT * FROM SMS_DistributionPointInfo'; Sort = 'ServerName'
+        Why = 'Content servers and what each still does (PXE, pull, cloud).'
+        Fields = @('ServerName', 'Server', 'SiteCode', 'Site', 'IsPXE', 'PXE', 'PXEPassword', 'PXE password set', 'IsPullDP', 'Pull', 'IsPeerDP', 'Client peer', 'IsMulticast', 'Multicast', 'Description', 'Description') }
+    @{ Key = 'boundaries'; Group = 'Site'; Title = 'Boundaries'; Query = 'SELECT * FROM SMS_Boundary'; Sort = 'DisplayName'
+        Why = 'The network locations the site knows; a record of sites and subnets for the "before" picture.'
+        Fields = @('DisplayName', 'Boundary', 'BoundaryType', 'Type (0 subnet, 1 AD site, 2 IPv6, 3 range, 4 VPN)', 'Value', 'Value', 'GroupCount', 'In groups') }
+    @{ Key = 'boundary-groups'; Group = 'Site'; Title = 'Boundary groups'; Query = 'SELECT * FROM SMS_BoundaryGroup'; Sort = 'Name'
+        Why = 'Which networks use which servers.'
+        Fields = @('Name', 'Boundary group', 'Description', 'Description', 'MemberCount', 'Boundaries', 'SiteSystemCount', 'Site systems', 'DefaultSiteCode', 'Assigns site') }
+    @{ Key = 'administrators'; Group = 'Site'; Title = 'Administrative users'; Query = 'SELECT * FROM SMS_Admin'; Sort = 'LogonName'
+        Why = 'Who can administer the site; the access to remove at the end.'
+        Fields = @('LogonName', 'Account', 'IsGroup', 'Group', 'RoleNames', 'Roles', 'CollectionNames', 'Collections', 'CategoryNames', 'Scopes') }
+    @{ Key = 'security-roles'; Group = 'Site'; Title = 'Security roles'; Query = 'SELECT * FROM SMS_Role'; Sort = 'RoleName'
+        Why = 'Custom roles show how administration was divided; Intune roles and scope tags take their place.'
+        Fields = @('RoleName', 'Role', 'RoleDescription', 'Description', 'IsBuiltIn', 'Built in', 'NumberOfAdmins', 'Administrators') }
+    @{ Key = 'maintenance-tasks'; Group = 'Site'; Title = 'Site maintenance tasks'; Query = 'SELECT * FROM SMS_SCI_SQLTask'; Sort = 'ItemName'
+        Why = 'Which housekeeping runs, including the site backup.'
+        Fields = @('ItemName', 'Task', 'SiteCode', 'Site', 'Enabled', 'Enabled', 'DeleteOlderThan', 'Delete older than (days)', 'DeviceName', 'Backup location', 'DaysOfWeek', 'Days (bit mask)') }
+    @{ Key = 'site-updates'; Group = 'Site'; Title = 'Updates and servicing history'; Query = 'SELECT * FROM SMS_CM_UpdatePackages'; Sort = 'DateReleased'
+        Why = 'Which Configuration Manager versions and hotfixes were installed, and what is still offered.'
+        Fields = @('Name', 'Update', 'FullVersion', 'Version', 'State', 'State (number)', 'DateReleased', 'Released', 'LastUpdateTime', 'Last change') }
+    @{ Key = 'forests'; Group = 'Site'; Title = 'Active Directory forests'; Query = 'SELECT * FROM SMS_ADForest'; Sort = 'ForestFQDN'
+        Why = 'Where the site discovers and publishes; the directory entries to clean up at the end.'
+        Fields = @('ForestFQDN', 'Forest', 'Description', 'Description', 'EnableDiscovery', 'Discovery', 'PublishingStatus', 'Publishing status') }
+)
+
+function ConvertTo-SctInventoryValue {
+    <#
+    .SYNOPSIS
+    Turns one property value from the SMS Provider into text or a number for a file. Internal.
+    .DESCRIPTION
+    Dates become ISO text; lists are joined with "; "; an embedded object becomes its text; binary data is not
+    kept (only its length). Nothing is interpreted: numbers stay numbers, so the data file is what the site said.
+    #>
+    [CmdletBinding()]
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [datetime]) { return $Value.ToString('yyyy-MM-ddTHH:mm:ss') }
+    if ($Value -is [byte[]]) { return "(binary, $($Value.Length) bytes)" }
+    if ($Value -is [string] -or $Value -is [bool] -or $Value -is [ValueType]) { return $Value }
+    if ($Value -is [System.Collections.IEnumerable]) { return (@($Value | ForEach-Object { [string](ConvertTo-SctInventoryValue -Value $_) }) -join '; ') }
+    [string]$Value
+}
+
+function Get-SctSiteInventory {
+    <#
+    .SYNOPSIS
+    Reads the full listings of a site (applications, collections, update settings, roles and more) for the site
+    documentation.
+    .DESCRIPTION
+    WHAT IT IS FOR: the assessment says what needs attention; this says what is there, object by object, as the
+    starting point of a migration plan and as the record of the site before it changes. The listings are in four
+    groups chosen by the maintainer: what must be rebuilt in Intune, who gets what, Windows updates, the site itself.
+
+    READ-ONLY. Every listing is one SELECT through Get-SctCimData, the same single reader the checks use. The
+    applications listing also reads each application's definition (one extra read per application; allow about a
+    second per ten applications).
+
+    WHAT COMES BACK: one object with the site code, the time, and Listings. Each listing has Key, Group, Title, Why
+    (why it matters for a migration), Status (Read, Empty or NotRead), Note, Columns (heading and property of the
+    fields shown on the page), Rows (those fields) and Data (every property the site returned, for the data file).
+
+    WHEN A READ FAILS the listing has Status NotRead and the reason in Note; the others still run. A field whose
+    property the site does not have stays empty and is named in Note, so a wrong property name is visible, not hidden.
+
+    NOT VERIFIED: no listing has been read on a live site by this toolkit yet (docs/07, item 15).
+    NOT LISTED YET: the steps of task sequences, the membership rules of collections, the value of each client
+    setting, maintenance window schedules, discovery method settings.
+    .PARAMETER SiteCode
+    Three-character site code. Found automatically when left out.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server.
+    .PARAMETER Group
+    Read only these groups: Rebuild, Assign, Updates, Site. Default: all four.
+    .PARAMETER SkipApplicationDetail
+    Do not read each application's definition; the applications listing is then left out. For a very large site.
+    .EXAMPLE
+    Get-SctSiteInventory | Export-SctSiteInventory -Path .\Output\documentation
+    .EXAMPLE
+    (Get-SctSiteInventory -Group Updates).Listings | Format-Table Title, Status, @{ n = 'Rows'; e = { $_.Rows.Count } }
+    .OUTPUTS
+    One inventory object.
+    .NOTES
+    The result names servers, accounts, applications and collections of a site, and command lines that can carry
+    keys or passwords. Keep it out of public places and out of GitHub.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/misc/sms-provider-wmi-schema-reference
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [ValidateSet('Rebuild', 'Assign', 'Updates', 'Site')][string[]] $Group = @('Rebuild', 'Assign', 'Updates', 'Site'),
+        [switch] $SkipApplicationDetail
+    )
+    if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
+    $listings = New-Object System.Collections.Generic.List[object]
+    $wanted = @($script:SctInventoryTable | Where-Object { $Group -contains $_.Group })
+    $done = 0
+    foreach ($entry in $wanted) {
+        $done++
+        Write-Progress -Activity 'Reading the site for its documentation' -Status "$done of $($wanted.Count): $($entry.Title)" -PercentComplete (100 * $done / [Math]::Max(1, $wanted.Count))
+        $columns = @(for ($i = 0; $i -lt $entry.Fields.Count; $i += 2) { [pscustomobject]@{ Property = $entry.Fields[$i]; Heading = $entry.Fields[$i + 1] } })
+        $status = 'Read'; $note = ''; $objects = @()
+        try {
+            if ($entry.ContainsKey('Special') -and $entry.Special -eq 'Applications') {
+                if ($SkipApplicationDetail) { continue }
+                $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('sct-apps-' + [guid]::NewGuid().ToString('N'))
+                try { $objects = @(Export-SctApplicationInventory -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Path $temp -PassThru) }
+                finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } }
+            }
+            else {
+                $objects = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Query $entry.Query)
+                if ($entry.ContainsKey('Sort')) { $objects = @($objects | Sort-Object -Property $entry.Sort) }
+            }
+        }
+        catch { $status = 'NotRead'; $note = "Could not be read: $($_.Exception.Message)" }
+        $rows = New-Object System.Collections.Generic.List[object]
+        $data = New-Object System.Collections.Generic.List[object]
+        $missing = @{}
+        foreach ($object in $objects) {
+            if ($null -eq $object) { continue }
+            # Every property the site returned. A CIM instance lists its own; a plain object (tests, the
+            # application rows) lists its note properties.
+            $all = [ordered]@{}
+            $names = @()
+            if ($null -ne $object.PSObject.Properties['CimInstanceProperties']) { $names = @($object.CimInstanceProperties | ForEach-Object { $_.Name }) }
+            else { $names = @($object.PSObject.Properties | Where-Object { $_.MemberType -in @('NoteProperty', 'Property') } | ForEach-Object { $_.Name }) }
+            foreach ($name in $names) { $all[$name] = ConvertTo-SctInventoryValue -Value $object.$name }
+            $data.Add([pscustomobject]$all)
+            $row = [ordered]@{}
+            foreach ($column in $columns) {
+                if ($all.Contains($column.Property)) { $row[$column.Property] = $all[$column.Property] }
+                else { $row[$column.Property] = $null; $missing[$column.Property] = $true }
+            }
+            $rows.Add([pscustomobject]$row)
+        }
+        if ($status -eq 'Read' -and $rows.Count -eq 0) { $status = 'Empty' }
+        if ($missing.Count -gt 0) { $note = ("The site returned no property named: $((@($missing.Keys) | Sort-Object) -join ', '). Those columns are empty. " + $note).Trim() }
+        $listings.Add([pscustomobject]@{
+                Key = $entry.Key; Group = $entry.Group; GroupTitle = $script:SctInventoryGroup[$entry.Group]; Title = $entry.Title
+                Why = $entry.Why; Status = $status; Note = $note; Columns = $columns; Rows = $rows.ToArray(); Data = $data.ToArray()
+            })
+    }
+    Write-Progress -Activity 'Reading the site for its documentation' -Completed
+    [pscustomobject]@{
+        PSTypeName = 'SccmToolkit.SiteInventory'
+        Tool       = 'SccmToolkit'
+        Version    = [string]$MyInvocation.MyCommand.Module.Version
+        SiteCode   = $SiteCode
+        ReadAt     = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
+        Listings   = $listings.ToArray()
+    }
+}
+
+function Export-SctSiteInventory {
+    <#
+    .SYNOPSIS
+    Writes the site documentation: a front page, one page per group, and a data file and a CSV file per listing.
+    .DESCRIPTION
+    Takes what Get-SctSiteInventory read and writes, into -Path:
+      index.html                     the front page: every listing, how many rows, and whether it could be read
+      rebuild-in-intune.html         what must be rebuilt in Intune
+      who-gets-what.html             collections, deployments, client settings
+      windows-updates.html           update point, update groups, rules
+      the-site.html                  sites, roles, boundaries, administrators, history
+      data\<listing>.csv             the columns shown on the page, for Excel: the work lists of a migration
+      data\<listing>.json            EVERY property the site returned for that listing
+      site-inventory.json            the whole inventory in one file
+
+    The pages show the fields a person needs to rebuild or decide; nothing read is thrown away, it is in the data
+    files (maintainer's choice, 2026-12-10). Pages are self-contained HTML: no scripts, no external files. All text
+    from the site is HTML-encoded. It reads nothing from the site.
+    .PARAMETER Inventory
+    The object from Get-SctSiteInventory. Accepts the pipeline.
+    .PARAMETER Path
+    Folder to write into. Created when missing.
+    .PARAMETER Title
+    Heading of the front page.
+    .EXAMPLE
+    Get-SctSiteInventory | Export-SctSiteInventory -Path .\Output\documentation
+    .OUTPUTS
+    One object: Folder, Index, Files (names written) and the number of listings read, empty and not read.
+    .NOTES
+    The files name servers, accounts, applications and collections of a site, and command lines that can carry keys
+    or passwords. Keep them out of public places and out of GitHub. Not yet written from a real site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true)] $Inventory,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [string] $Title = 'Configuration Manager site documentation'
+    )
+    process {
+        $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        $dataFolder = Join-Path $folder 'data'
+        [void](New-Item -ItemType Directory -Path $dataFolder -Force)
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+        $pageName = @{ Rebuild = 'rebuild-in-intune.html'; Assign = 'who-gets-what.html'; Updates = 'windows-updates.html'; Site = 'the-site.html' }
+        $style = '<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.3rem .5rem;text-align:left;vertical-align:top;font-size:.85rem;word-break:break-word}th{background:#f3f3f3}.note{color:#555;font-size:.85rem}.NotRead{color:#5c2e91;font-weight:600}.Empty{color:#005a9e}.Read{color:#0b6a0b}</style>'
+        $listings = @($Inventory.Listings)
+        $files = New-Object System.Collections.Generic.List[string]
+        $stamp = "Site $(& $encode $Inventory.SiteCode), read $(& $encode $Inventory.ReadAt) by SccmToolkit $(& $encode $Inventory.Version). Read-only: nothing was changed on the site. These pages name servers, accounts and software of the site; keep them out of public places."
+
+        foreach ($listing in $listings) {
+            [System.IO.File]::WriteAllText((Join-Path $dataFolder "$($listing.Key).json"), (ConvertTo-Json -InputObject @($listing.Data) -Depth 4), $utf8)
+            $csv = @($listing.Rows | ConvertTo-Csv -NoTypeInformation)
+            if ($csv.Count -eq 0) { $csv = @((@($listing.Columns | ForEach-Object { '"' + $_.Property + '"' }) -join ',')) }
+            [System.IO.File]::WriteAllLines((Join-Path $dataFolder "$($listing.Key).csv"), [string[]]$csv, $utf8)
+        }
+        [System.IO.File]::WriteAllText((Join-Path $folder 'site-inventory.json'), (ConvertTo-Json -InputObject $Inventory -Depth 6), $utf8)
+
+        foreach ($group in @('Rebuild', 'Assign', 'Updates', 'Site')) {
+            $inGroup = @($listings | Where-Object { $_.Group -eq $group })
+            if ($inGroup.Count -eq 0) { continue }
+            $groupTitle = $script:SctInventoryGroup[$group]
+            $b = New-Object System.Text.StringBuilder
+            [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $groupTitle)</title>$style</head><body>")
+            [void]$b.AppendLine("<p class=`"note`"><a href=`"index.html`">Site documentation</a></p><h1>$(& $encode $groupTitle)</h1>")
+            [void]$b.Append('<p>')
+            foreach ($listing in $inGroup) { [void]$b.Append("<a href=`"#$($listing.Key)`">$(& $encode $listing.Title)</a> ($($listing.Rows.Count)) &nbsp; ") }
+            [void]$b.AppendLine('</p>')
+            foreach ($listing in $inGroup) {
+                [void]$b.AppendLine("<h2 id=`"$($listing.Key)`">$(& $encode $listing.Title)</h2>")
+                [void]$b.AppendLine("<p class=`"note`">$(& $encode $listing.Why) Files: <a href=`"data/$($listing.Key).csv`">$($listing.Key).csv</a> (these columns), <a href=`"data/$($listing.Key).json`">$($listing.Key).json</a> (every property).</p>")
+                if ($listing.Note) { [void]$b.AppendLine("<p class=`"note NotRead`">$(& $encode $listing.Note)</p>") }
+                if ($listing.Status -eq 'Empty') { [void]$b.AppendLine('<p>None at this site.</p>'); continue }
+                if ($listing.Status -eq 'NotRead') { continue }
+                [void]$b.Append('<table><thead><tr>')
+                foreach ($column in $listing.Columns) { [void]$b.Append("<th>$(& $encode $column.Heading)</th>") }
+                [void]$b.AppendLine('</tr></thead><tbody>')
+                foreach ($row in $listing.Rows) {
+                    [void]$b.Append('<tr>')
+                    foreach ($column in $listing.Columns) { [void]$b.Append("<td>$(& $encode $row.($column.Property))</td>") }
+                    [void]$b.AppendLine('</tr>')
+                }
+                [void]$b.AppendLine('</tbody></table>')
+            }
+            [void]$b.AppendLine("<p class=`"note`">$stamp</p></body></html>")
+            [System.IO.File]::WriteAllText((Join-Path $folder $pageName[$group]), $b.ToString(), $utf8)
+            $files.Add($pageName[$group])
+        }
+
+        $b = New-Object System.Text.StringBuilder
+        [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>$style</head><body>")
+        [void]$b.AppendLine("<h1>$(& $encode $Title)</h1><p class=`"note`">What is at the site, object by object: the starting point of a migration plan and the record of the site before it changes. The pages show what a person needs to rebuild or decide; every property read is in the data files.</p>")
+        [void]$b.AppendLine('<table><thead><tr><th>Group</th><th>Listing</th><th>Rows</th><th>Read</th><th>Why it matters for a migration</th><th>Files</th></tr></thead><tbody>')
+        foreach ($listing in $listings) {
+            $word = @{ Read = 'Read'; Empty = 'None at this site'; NotRead = 'Could not be read' }[[string]$listing.Status]
+            [void]$b.AppendLine("<tr><td><a href=`"$($pageName[$listing.Group])`">$(& $encode $listing.GroupTitle)</a></td><td><a href=`"$($pageName[$listing.Group])#$($listing.Key)`">$(& $encode $listing.Title)</a></td><td>$($listing.Rows.Count)</td><td class=`"$($listing.Status)`">$(& $encode $word)</td><td>$(& $encode $listing.Why)</td><td><a href=`"data/$($listing.Key).csv`">csv</a> <a href=`"data/$($listing.Key).json`">json</a></td></tr>")
+        }
+        [void]$b.AppendLine('</tbody></table>')
+        [void]$b.AppendLine('<p class="note">Not listed yet: the steps of task sequences, the membership rules of collections, the value of each client setting, maintenance window schedules, discovery method settings. None of these listings has yet been compared with the console on a live site.</p>')
+        [void]$b.AppendLine("<p class=`"note`">$stamp</p></body></html>")
+        $index = Join-Path $folder 'index.html'
+        [System.IO.File]::WriteAllText($index, $b.ToString(), $utf8)
+        [pscustomobject]@{
+            Folder   = $folder
+            Index    = $index
+            Files    = @('index.html') + $files.ToArray() + @('site-inventory.json')
+            Read     = @($listings | Where-Object { $_.Status -eq 'Read' }).Count
+            Empty    = @($listings | Where-Object { $_.Status -eq 'Empty' }).Count
+            NotRead  = @($listings | Where-Object { $_.Status -eq 'NotRead' }).Count
+        }
+    }
+}
+
 function Export-SctSiteDocumentation {
     <#
     .SYNOPSIS
@@ -4898,4 +5255,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Get-SctLeftBehind, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Get-SctLeftBehind, Get-SctSiteInventory, Export-SctSiteInventory, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory

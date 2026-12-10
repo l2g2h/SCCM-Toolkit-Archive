@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Update the site to a supported current branch version through Administration > Updates and Servicing, running the prerequisite check first. Each version is supported for 18 months; a site out of support gets no fixes, and its cloud features (cloud attach, co-management) can stop working with the service. If the site is to be retired within the support window, record that as the decision instead. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions).
+Compare the date support ends with the date the migration is planned to finish. The migration itself depends on a supported version: cloud attach and co-management can stop working with the service on a site that is out of support, and such a site gets no fixes. If support ends before the last device has moved, update the site first, through Administration > Updates and Servicing, running the prerequisite check before the update. Each version is supported for 18 months. If the site is retired inside the support window, record that as the decision. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions).
 
 <!--- Results --->
 %TestResult%

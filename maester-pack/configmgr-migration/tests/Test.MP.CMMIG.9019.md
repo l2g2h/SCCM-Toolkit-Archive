@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Open Monitoring > Software Update Point Synchronization Status and read wsyncmgr.log and WCM.log on the site server for the failing point. Common causes are a WSUS service that is stopped, a proxy change, or a WSUS database in need of maintenance. If updates are moving to Intune update rings or Windows Autopatch, decide whether this software update point is still needed at all. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/sum/get-started/synchronize-software-updates).
+Decide first whether Windows updates stay with the site. If they move to Intune update rings or Windows Autopatch, do not repair this software update point; plan its removal. If they stay, open Monitoring > Software Update Point Synchronization Status and read wsyncmgr.log and WCM.log on the site server; common causes are a stopped WSUS service, a proxy change, or a WSUS database in need of maintenance. Either way treat it as urgent: until it is fixed or the workload has moved, devices get no new updates from the site. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/sum/get-started/synchronize-software-updates).
 
 <!--- Results --->
 %TestResult%

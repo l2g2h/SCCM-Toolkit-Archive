@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Configure the software update point and WSUS to use SSL: put a server certificate on the WSUS site in IIS, require SSL on its virtual directories, run "wsusutil configuressl", then tick "Require SSL communication to the WSUS server" on the software update point: Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties. Without SSL a device on the same network can be fed false update data. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl).
+Decide first whether Windows updates are moving to Intune update rings or Windows Autopatch soon. If they are, move that workload first and retire this software update point instead of securing it. If they are not moving soon, secure it with SSL: put a server certificate on the WSUS site in IIS, require SSL on its virtual directories, run "wsusutil configuressl", then tick "Require SSL communication to the WSUS server" on the software update point (Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties). Until one of the two is done, a device on the same network can be fed false update data, so do not let it wait for the end of the project. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl).
 
 <!--- Results --->
 %TestResult%

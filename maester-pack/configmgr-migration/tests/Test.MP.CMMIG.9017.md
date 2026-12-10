@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-In Monitoring > System Status > Component Status, open the messages of each component in Critical or Warning state (right-click > Show Messages > All) and read the matching log on the site server. Reset the counts after fixing the cause, so that new problems stand out. A site with standing component errors should not be upgraded or changed until they are understood. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system).
+For a site that is being migrated, fix only the components the migration depends on (management point, policy, collection evaluation, cloud attach, discovery); record the rest and leave them. For each of those, open its messages in Monitoring > System Status > Component Status (right-click > Show Messages > All) and read the matching log on the site server. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system).
 
 <!--- Results --->
 %TestResult%

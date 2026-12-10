@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Review who is a local administrator of the site server: Computer Management > Local Users and Groups > Groups > Administrators. Anyone in that group can take over the site and every device it manages. Keep it to the accounts and groups that administer the server, replace personal accounts with a group, and remove what is left from old projects. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/security-and-privacy-for-site-administration).
+Remove every member of the local Administrators group of the site server that is not needed today: Computer Management > Local Users and Groups > Groups > Administrators. The site server can install software on every device it manages, so its administrators are as powerful as domain administrators. Replace personal accounts with a group. The migration will add people to this group (consultants, project accounts): note who, and remove them when the project ends. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/security-and-privacy-for-site-administration).
 
 <!--- Results --->
 %TestResult%

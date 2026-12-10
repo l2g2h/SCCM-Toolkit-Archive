@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-In Monitoring > System Status > Site Status, open the messages of each site system role that is not OK. Typical causes are a full disk, a stopped service or a server that no longer exists; remove roles from servers that have been retired: Administration > Site Configuration > Servers and Site System Roles. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system).
+For a site that is being migrated, fix the roles devices still need during the move (management point, distribution points that hold needed content, cloud management gateway, service connection point); record the rest and leave them. Open the messages of each such role in Monitoring > System Status > Site Status. Remove roles from servers that have been retired: every role removed now is one less to uninstall when the site itself is retired (Administration > Site Configuration > Servers and Site System Roles). See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system).
 
 <!--- Results --->
 %TestResult%

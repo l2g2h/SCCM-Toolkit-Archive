@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Turn on Enhanced HTTP, or move the site systems to HTTPS with PKI certificates: Administration > Site Configuration > Sites > Properties > Communication Security, option "Use Configuration Manager-generated certificates for HTTP site systems". Microsoft has deprecated plain HTTP client communication, and co-management through a cloud management gateway needs one of the two. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http).
+Turn on Enhanced HTTP now: Administration > Site Configuration > Sites > Properties > Communication Security, option "Use Configuration Manager-generated certificates for HTTP site systems". It is one setting, needs no certificates of your own, and is also what lets the network access account go. Check first that no client or site system is on a version too old for it. Where the organisation has a PKI, plan the move of the site systems to HTTPS as well. Microsoft has deprecated plain HTTP client communication, and co-management through a cloud management gateway needs one of the two. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http).
 
 <!--- Results --->
 %TestResult%

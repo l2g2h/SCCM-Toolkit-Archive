@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-In Monitoring > Distribution Status > Content Status, find the content that failed or is still in progress and redistribute it, or remove it from distribution points that no longer need it. Read distmgr.log on the site server for the reason. Content that will not be used after the move to Intune can be removed instead of repaired. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/monitor-content-you-have-distributed).
+First decide which content is still needed during the move (the client package, task sequence content, applications not yet in Intune). Repair only that: in Monitoring > Distribution Status > Content Status, redistribute what failed or is still in progress, and read distmgr.log on the site server for the reason. Remove the rest from the distribution points instead of repairing it. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/monitor-content-you-have-distributed).
 
 <!--- Results --->
 %TestResult%

@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Free or add disk space on the site server before any site update or content change: delete or stop distributing content that is no longer needed, move backups and old logs off the drive, move the content library to another drive, or extend the volume. Site updates expand their files on the site server and fail part-way without room. (The Content Library Cleanup tool only cleans distribution points, not the site server.) See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/the-content-library).
+Do this before anything else in the project: a full disk stops the site, and with it policy and content for every device. For a site that is being migrated the cheapest fix is to remove content that will not move to Intune (see the content distribution finding) and to move backups and old logs off the drive. Extend the volume, or move the content library to another drive, only if a site update is still planned: site updates expand their files on the site server and fail part-way without room. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/the-content-library).
 
 <!--- Results --->
 %TestResult%

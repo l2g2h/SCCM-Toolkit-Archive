@@ -13,6 +13,11 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   the `Recommendation` field of the run script's rows carry it.
 - All 26 texts were then reviewed and set by the maintainer, one check at a time (2026-12-09). They are
   written for a site that is being migrated or retired.
+- **Fixed in 0.17.2, a fault of 0.17.1:** while the reviewed texts were being written into the module, three of them
+  (CLIENT.001, CLIENT.003, CLIENT.004) were written over the entries of the *verified* table instead of the advice
+  table. In 0.17.1 those three checks therefore showed that advice text in the "Verified" column in place of the version
+  2603, and kept their unreviewed draft as advice. Both tables are right again, and a test now pins the verified table
+  to version numbers.
 - Site module 0.17.1: the HTML findings page shows it under each Fail or Warning finding. Not in the saved results
   file: the text comes from the module at report time, so a wording change reaches old runs too.
 

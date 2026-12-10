@@ -1794,3 +1794,15 @@ Describe 'Export-SctHtmlReport: what to do' {
         ([regex]::Matches($page, 'What to do:')).Count | Should -Be 1
     }
 }
+
+Describe 'The verified table holds versions, nothing else' {
+    It 'names a Configuration Manager version (four digits) for every verified check, and exactly five checks' {
+        $verified = @(Get-SctCheck | Where-Object { $_.Verified })
+        $verified.Count | Should -Be 5
+        foreach ($check in $verified) { $check.VerifiedOn | Should -Match '^\d{4}$' }
+    }
+    It 'gives the verified checks their reviewed advice too' {
+        (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.CLIENT.001' }).WhatToDo | Should -Match '^First, turn off the fallback to NTLM now'
+        (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.OPS.001' }).WhatToDo | Should -Match '^For a site that is being migrated, fix only the components'
+    }
+}

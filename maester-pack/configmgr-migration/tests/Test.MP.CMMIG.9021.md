@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Set a PXE password on every PXE-enabled distribution point: Administration > Distribution Points > Properties > PXE tab, "Require a password when computers use PXE". Without one, anyone on the network who can start a PXE boot can read the boot media and what it carries. If PXE is no longer used, turn it off on that distribution point. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/osd/deploy-use/use-pxe-to-deploy-windows-over-the-network).
+Set a PXE password on every PXE-enabled distribution point, and make it a long one, because a short password can be guessed offline from a captured boot file: Administration > Distribution Points > Properties > PXE tab, "Require a password when computers use PXE". Without one, anyone on the network who can start a PXE boot can read the boot media and what it carries. Where new devices are provisioned with Windows Autopilot, turn PXE off on the distribution points altogether; off is safer than any password. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/osd/deploy-use/use-pxe-to-deploy-windows-over-the-network).
 
 <!--- Results --->
 %TestResult%

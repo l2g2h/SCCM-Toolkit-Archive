@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-A boundary in no boundary group does nothing: clients in it get no site assignment and no content location from it. Add each one to a boundary group or delete it: Administration > Hierarchy Configuration > Boundaries, Group Count column. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups).
+For a site that is being migrated, act only if devices in those networks cannot get content or cannot be assigned to the site; otherwise leave these boundaries, they go away with the site. For a site that stays, add each one to a boundary group or delete it: a boundary in no boundary group does nothing (Administration > Hierarchy Configuration > Boundaries, Group Count column). See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups).
 
 <!--- Results --->
 %TestResult%

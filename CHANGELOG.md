@@ -13,7 +13,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   the `Recommendation` field of the run script's rows carry it.
 - Reviewed and set by the maintainer so far (2026-12-09): ACCT.001, ACCT.002, BG.001, CLIENT.001, CLIENT.002,
   CLIENT.003, CLIENT.004, CLIENT.005, CLOUD.004, COLL.001, COMGMT.001, COMGMT.005, DISC.001, OPS.001, OPS.002,
-  OPS.003; the others are still drafts.
+  OPS.003, OPS.004, OPS.005, SEC.001, SEC.002; the others are still drafts.
 - Site module 0.17.1: the HTML findings page shows it under each Fail or Warning finding. Not in the saved results
   file: the text comes from the module at report time, so a wording change reaches old runs too.
 

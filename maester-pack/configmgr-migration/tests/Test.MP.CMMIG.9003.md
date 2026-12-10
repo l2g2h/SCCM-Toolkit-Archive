@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+If co-management is the plan, enable it: Administration > Cloud Services > Cloud Attach > Configure Cloud Attach, with automatic enrollment set to a pilot collection first. It needs Microsoft Entra hybrid joined or joined devices, Intune licences and the MDM authority set to Intune. If the plan is to go straight to Intune without co-management, this finding is expected. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/comanage/how-to-enable).
 
 <!--- Results --->
 %TestResult%

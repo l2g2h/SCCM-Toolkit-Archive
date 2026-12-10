@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Open Monitoring > Software Update Point Synchronization Status and read wsyncmgr.log and WCM.log on the site server for the failing point. Common causes are a WSUS service that is stopped, a proxy change, or a WSUS database in need of maintenance. If updates are moving to Intune update rings or Windows Autopatch, decide whether this software update point is still needed at all. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/sum/get-started/synchronize-software-updates).
 
 <!--- Results --->
 %TestResult%

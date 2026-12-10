@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Decide whether automatic client push is still wanted. On the way to Intune it usually is not: new devices get the client from Intune or Autopilot. If it stays on, turn off the fallback to NTLM and install the client with Kerberos only: Administration > Site Configuration > Sites > Client Installation Settings > Client Push Installation. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation).
 
 <!--- Results --->
 %TestResult%

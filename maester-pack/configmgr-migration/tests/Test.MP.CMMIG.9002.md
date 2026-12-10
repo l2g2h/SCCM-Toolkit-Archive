@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Make sure the site can be recovered: either enable the Backup Site Server maintenance task (Administration > Site Configuration > Sites > Site Maintenance) or confirm that a SQL Server backup of the site database is taken and tested, which Microsoft supports as the alternative. A site with no backup cannot be restored after a failed upgrade, and a migration is a poor moment to find that out. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/backup-and-recovery).
 
 <!--- Results --->
 %TestResult%

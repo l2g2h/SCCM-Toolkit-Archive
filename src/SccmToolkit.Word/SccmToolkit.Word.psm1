@@ -63,6 +63,10 @@ function Export-SctWordReport {
     .PARAMETER PackResultPath
     The results.json of an Intune pack run (Invoke-CmMigrationPack.ps1). Adds a section "Intune and Microsoft
     Entra": its counts and the tests that need attention, with what to do. For the co-management scenario.
+    .PARAMETER WhatToDo
+    Advice per check: a table of check Id and text. Adds a "What to do" column to "What needs attention" for
+    Fail and Warning rows. Build it from the site module: `$advice = @{}; Get-SctCheck | ForEach-Object {
+    $advice[$_.Id] = $_.WhatToDo }`. Export-SccmReportSet.ps1 does this for you.
     .PARAMETER Title
     Title on the cover.
     .PARAMETER PreparedFor
@@ -86,6 +90,7 @@ function Export-SctWordReport {
         [Parameter(Mandatory = $true)][string] $Path,
         [string] $DeviceResultPath,
         [string] $PackResultPath,
+        [hashtable] $WhatToDo,
         [string] $Title = 'Configuration Manager assessment',
         [string] $PreparedFor = '',
         [string] $PreparedBy = '',
@@ -144,9 +149,21 @@ function Export-SctWordReport {
     else {
         $list = New-Object System.Collections.Generic.List[object]
         foreach ($row in $attention) {
-            $list.Add(@("$($row.Name) ($($row.Id))", (Get-SctWordStatusCell -Status ([string]$row.Status)), [string](Get-SctWordValue -Row $row -Name 'Priority'), [string]$row.Summary))
+            $cells = @("$($row.Name) ($($row.Id))", (Get-SctWordStatusCell -Status ([string]$row.Status)), [string](Get-SctWordValue -Row $row -Name 'Priority'), [string]$row.Summary)
+            if ($null -ne $WhatToDo) {
+                # Advice is for findings (Fail, Warning); a row that could not be judged has nothing to fix yet.
+                $advice = ''
+                if ([string]$row.Status -ne 'Investigate' -and $WhatToDo.ContainsKey([string]$row.Id)) { $advice = [string]$WhatToDo[[string]$row.Id] }
+                $cells += $advice
+            }
+            $list.Add($cells)
         }
-        [void]$body.Append((Get-MtWordTable -Header 'Check', 'Result', 'Priority', 'What was found' -Row $list.ToArray() -Width 3600, 1500, 1100, 6760 -HeaderFill $AccentColor))
+        if ($null -ne $WhatToDo) {
+            [void]$body.Append((Get-MtWordTable -Header 'Check', 'Result', 'Priority', 'What was found', 'What to do' -Row $list.ToArray() -Width 2700, 1300, 1000, 4000, 3960 -HeaderFill $AccentColor))
+        }
+        else {
+            [void]$body.Append((Get-MtWordTable -Header 'Check', 'Result', 'Priority', 'What was found' -Row $list.ToArray() -Width 3600, 1500, 1100, 6760 -HeaderFill $AccentColor))
+        }
     }
 
     # One section per area

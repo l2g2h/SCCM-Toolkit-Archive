@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Free or add disk space on the site server before any site update or content change: delete or stop distributing content that is no longer needed, move backups and old logs off the drive, move the content library to another drive, or extend the volume. Site updates expand their files on the site server and fail part-way without room. (The Content Library Cleanup tool only cleans distribution points, not the site server.) See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/the-content-library).
 
 <!--- Results --->
 %TestResult%

@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Turn on the site signing and encryption options that are off: Administration > Site Configuration > Sites > Properties > Signing and Encryption ("Require signing", "Require SHA-256", "Use encryption"). Check first that no client older than the options allow is still in use, because such clients stop communicating. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption).
 
 <!--- Results --->
 %TestResult%

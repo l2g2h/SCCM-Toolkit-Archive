@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Configure the software update point and WSUS to use SSL: put a server certificate on the WSUS site in IIS, require SSL on its virtual directories, run "wsusutil configuressl", then tick "Require SSL communication to the WSUS server" on the software update point: Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties. Without SSL a device on the same network can be fed false update data. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl).
 
 <!--- Results --->
 %TestResult%

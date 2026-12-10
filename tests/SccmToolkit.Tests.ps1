@@ -1766,3 +1766,18 @@ Describe 'Export-SctIntuneReport: Left behind and What to do' {
         $plain | Should -Not -Match 'Left behind'
     }
 }
+
+Describe 'What to do per check (drafts awaiting review)' {
+    It 'has advice for exactly the 26 checks that carry a fix rating, each ending with a Microsoft link' {
+        $with = @(Get-SctCheck | Where-Object { "$($_.WhatToDo)" })
+        $with.Count | Should -Be 26
+        foreach ($check in $with) { $check.WhatToDo | Should -Match 'See https://learn\.microsoft\.com/\S+$' }
+        $generator = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\tools\Build-SctMaesterPack.ps1') -Raw
+        foreach ($check in $with) { $generator | Should -Match ([regex]::Escape("'$($check.Id)'")) }
+    }
+    It 'is written into the Remediation action of the matching imported test page' {
+        $page = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\maester-pack\configmgr-migration\tests\Test.MP.CMMIG.9001.md') -Raw
+        $page | Should -Match 'Update the site to a supported current branch version'
+        $page | Should -Match '\[Microsoft''s documentation\]\(https://learn\.microsoft\.com/'
+    }
+}

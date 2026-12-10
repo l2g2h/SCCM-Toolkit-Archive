@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Update the site to a supported current branch version through Administration > Updates and Servicing, running the prerequisite check first. Each version is supported for 18 months; a site out of support gets no fixes, and its cloud features (cloud attach, co-management) can stop working with the service. If the site is to be retired within the support window, record that as the decision instead. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions).
 
 <!--- Results --->
 %TestResult%

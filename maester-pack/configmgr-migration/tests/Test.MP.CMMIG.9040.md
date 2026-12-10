@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+While the site publishes to Active Directory, domain-joined devices find it there and client setup reads its installation properties from there. Before devices leave the domain, give them another way to find the site (a cloud management gateway, or properties on the ccmsetup command line); when the site is retired, stop publishing and remove the System Management container entries: Sites > Properties > Publishing. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties-published-to-active-directory-domain-services).
 
 <!--- Results --->
 %TestResult%

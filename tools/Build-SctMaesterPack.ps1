@@ -175,6 +175,12 @@ $rating        Service = 'None',
 "@
     $verified = 'Not yet compared with the console on a live site.'
     if ($check.Verified) { $verified = "Compared with the console on Configuration Manager $($check.VerifiedOn)." }
+    # "Remediation action": the check's what-to-do text (Get-SctCheck, WhatToDo) with its Microsoft link made
+    # clickable; a check that only informs, or has no text yet, points to the check reference instead.
+    $remediation = "This check only informs, or has no advice written yet. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md)."
+    if ("$($check.WhatToDo)") {
+        $remediation = [regex]::Replace("$($check.WhatToDo)", 'See (https://\S+)$', 'See [Microsoft''s documentation]($1).')
+    }
     $md = @"
 $synopsis
 
@@ -189,7 +195,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+$remediation
 
 <!--- Results --->
 %TestResult%

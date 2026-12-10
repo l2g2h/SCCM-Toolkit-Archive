@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+In Monitoring > System Status > Site Status, open the messages of each site system role that is not OK. Typical causes are a full disk, a stopped service or a server that no longer exists; remove roles from servers that have been retired: Administration > Site Configuration > Servers and Site System Roles. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system).
 
 <!--- Results --->
 %TestResult%

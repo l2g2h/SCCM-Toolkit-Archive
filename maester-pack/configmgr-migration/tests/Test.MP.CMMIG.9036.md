@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+For each Active Directory discovery method that names an account, check whether the site server computer account can read that location instead; if it can, clear the named account. If a named account must stay, give it read access to that container only, and record it so it is removed when the site is retired: Administration > Hierarchy Configuration > Discovery Methods. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts).
 
 <!--- Results --->
 %TestResult%

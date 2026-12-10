@@ -205,6 +205,10 @@ if (-not $NoWord) {
     Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
     $word = @{ Result = $rows; Path = (Join-Path $Path 'Assessment.docx'); Title = $Title; PreparedFor = $PreparedFor; PreparedBy = $PreparedBy }
     if ($DeviceResultPath) { $word['DeviceResultPath'] = $DeviceResultPath }
+    # "What to do" per finding, from the site module's table.
+    $advice = @{}
+    foreach ($check in Get-SctCheck) { if ("$($check.WhatToDo)") { $advice[[string]$check.Id] = [string]$check.WhatToDo } }
+    $word['WhatToDo'] = $advice
     # Co-management: the Intune tests that need attention go into the same document.
     if ($Scenario -eq 'CoManagement' -and $PackResultPath) { $word['PackResultPath'] = $PackResultPath }
     Export-SctWordReport @word | Out-Null

@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Open Administration > Hierarchy Configuration > Boundary Groups and sort by Member Count and Site System Count. Add boundaries or site systems to a group that lacks them, or delete a group nothing uses. A group with boundaries and no site systems leaves its clients without a content source unless a neighbour or the default site boundary group covers them. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups).
 
 <!--- Results --->
 %TestResult%

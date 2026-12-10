@@ -2,6 +2,17 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## What to do for site findings (drafts): site module 0.17.0, Word module 0.3.0, pack 0.5.2 (unreleased)
+
+- **Drafts awaiting the maintainer's review, one check at a time.** A "what to do" text for each of the 26 site checks
+  that can end in Fail or Warning, written from the Microsoft pages the checks already cite, each ending with its
+  link. Advice to weigh; the toolkit runs none of it.
+- `Get-SctCheck` has a `WhatToDo` column. `Export-SctWordReport -WhatToDo <table>` adds a "What to do" column to "What
+  needs attention" (Fail and Warning rows); `Export-SccmReportSet.ps1` passes it.
+- Pack 0.5.2: the "Remediation action" of each imported site test page now holds that text, so Maester's report and
+  the `Recommendation` field of the run script's rows carry it.
+- Not yet in the HTML findings page or the saved results file.
+
 ## Intune report: left behind, what to do, Word: site module 0.16.0, Word module 0.2.0 (unreleased, not yet used on real results)
 
 - **"What to do" per finding (Intune and Entra tests).** `Invoke-CmMigrationPack.ps1` writes two more fields on every row

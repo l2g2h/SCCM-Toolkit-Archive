@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Turn on Enhanced HTTP, or move the site systems to HTTPS with PKI certificates: Administration > Site Configuration > Sites > Properties > Communication Security, option "Use Configuration Manager-generated certificates for HTTP site systems". Microsoft has deprecated plain HTTP client communication, and co-management through a cloud management gateway needs one of the two. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http).
 
 <!--- Results --->
 %TestResult%

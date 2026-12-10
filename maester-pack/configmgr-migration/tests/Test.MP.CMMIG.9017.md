@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+In Monitoring > System Status > Component Status, open the messages of each component in Critical or Warning state (right-click > Show Messages > All) and read the matching log on the site server. Reset the counts after fixing the cause, so that new problems stand out. A site with standing component errors should not be upgraded or changed until they are understood. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system).
 
 <!--- Results --->
 %TestResult%

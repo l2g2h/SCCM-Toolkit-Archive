@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Review who is a local administrator of the site server: Computer Management > Local Users and Groups > Groups > Administrators. Anyone in that group can take over the site and every device it manages. Keep it to the accounts and groups that administer the server, replace personal accounts with a group, and remove what is left from old projects. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/security-and-privacy-for-site-administration).
 
 <!--- Results --->
 %TestResult%

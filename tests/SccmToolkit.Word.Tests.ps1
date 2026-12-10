@@ -103,3 +103,17 @@ Describe 'Export-SctIntuneWordReport and the Intune section of Export-SctWordRep
         $xml | Should -Match 'A compliance policy exists \(MP\.CMMIG\.4002\)'
     }
 }
+
+Describe 'Export-SctWordReport -WhatToDo' {
+    It 'adds the advice for Fail and Warning rows and leaves the column out without the table' {
+        $out = Join-Path $TestDrive 'advice.docx'
+        Export-SctWordReport -Result $script:Rows -Path $out -WhatToDo @{ 'SCT.CLOUD.004' = 'Turn on Enhanced HTTP.' } | Out-Null
+        $xml = Read-TestDocx -File $out
+        { [xml]$xml } | Should -Not -Throw
+        $xml | Should -Match 'What to do'
+        $xml | Should -Match 'Turn on Enhanced HTTP\.'
+        $plain = Join-Path $TestDrive 'no-advice.docx'
+        Export-SctWordReport -Result $script:Rows -Path $plain | Out-Null
+        (Read-TestDocx -File $plain) | Should -Not -Match 'What to do'
+    }
+}

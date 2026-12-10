@@ -1,6 +1,6 @@
 @{
     RootModule           = 'SccmToolkit.psm1'
-    ModuleVersion        = '0.16.0'
+    ModuleVersion        = '0.17.0'
     GUID                 = '6f0f3a52-8f7e-4a3d-9c57-2b1d4e9a7c10'
     Author               = 'SCCM-Toolkit contributors'
     Copyright            = '(c) SCCM-Toolkit contributors. MIT License.'

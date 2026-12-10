@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+In Monitoring > Distribution Status > Content Status, find the content that failed or is still in progress and redistribute it, or remove it from distribution points that no longer need it. Read distmgr.log on the site server for the reason. Content that will not be used after the move to Intune can be removed instead of repaired. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/monitor-content-you-have-distributed).
 
 <!--- Results --->
 %TestResult%

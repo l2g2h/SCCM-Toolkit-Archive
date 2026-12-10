@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Heartbeat Discovery keeps client records alive; if it is off, clients are marked inactive and can be deleted by maintenance tasks. Turn it on (the default is every 7 days) and keep its schedule shorter than the Delete Aged Discovery Data task: Administration > Hierarchy Configuration > Discovery Methods > Heartbeat Discovery. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery).
 
 <!--- Results --->
 %TestResult%

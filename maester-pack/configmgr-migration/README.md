@@ -2,7 +2,7 @@
 
 The Microsoft 365 half of the SCCM-Toolkit assessment. The `SccmToolkit` module in this repository reads the on-premises site; this pack reads what Intune and Microsoft Entra ID see of the same devices. It is a pack for [Maester](https://github.com/maester365/maester) 3.0 or later and only reads.
 
-Status: version 0.5.1. Thirty-one tests of Intune and Microsoft Entra ID (twenty-four new code, seven that run an existing Maester test) and fifty-six that show an imported site assessment (see "The imported site assessment" below). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
+Status: version 0.5.2. Thirty-one tests of Intune and Microsoft Entra ID (twenty-four new code, seven that run an existing Maester test) and fifty-six that show an imported site assessment (see "The imported site assessment" below). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
 
 ## What it tests
 

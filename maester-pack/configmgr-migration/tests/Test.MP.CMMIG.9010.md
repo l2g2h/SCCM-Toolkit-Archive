@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+If every client can reach content with its computer account, or through Enhanced HTTP, remove the network access account: Administration > Site Configuration > Sites > Configure Site Components > Software Distribution > Network access account. If it is still needed (workgroup computers, or task sequences on devices not yet joined), give it only the right to read the distribution point shares, never administrative rights, and plan its removal. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account).
 
 <!--- Results --->
 %TestResult%

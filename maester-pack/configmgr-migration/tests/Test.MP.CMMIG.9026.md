@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Turn off "Use incremental updates for this collection" on collections that do not need a member within minutes, starting with large ones and ones built on other incremental collections. Microsoft recommends keeping the total under about 200; above that, collection evaluation slows for the whole site: collection > Properties > Membership Rules. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates).
 
 <!--- Results --->
 %TestResult%

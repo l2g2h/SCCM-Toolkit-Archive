@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-The result text says what was found. What each check reads, decides and why is in the toolkit's check reference: [docs/03-checks.md](https://github.com/l2g2h/SCCM-Toolkit/blob/main/docs/03-checks.md).
+Compare the number of clients the site reports as enrolled with what Intune holds. For clients that are not enrolled, read CoManagementHandler.log on a sample device: the usual causes are a device that is not hybrid joined or joined, a user without an Intune licence, or an enrollment restriction. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor).
 
 <!--- Results --->
 %TestResult%

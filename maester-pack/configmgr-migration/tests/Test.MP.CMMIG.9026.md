@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Turn off "Use incremental updates for this collection" on collections that do not need a member within minutes, starting with large ones and ones built on other incremental collections. Microsoft recommends keeping the total under about 200; above that, collection evaluation slows for the whole site: collection > Properties > Membership Rules. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates).
+For a site that is being migrated, act only if collection evaluation is visibly slow, for example when the co-management pilot collections take hours to fill. Then turn off "Use incremental updates for this collection" on collections that do not need a member within minutes, largest first and those built on other incremental collections first: collection > Properties > Membership Rules. Keep incremental updates on the co-management pilot and workload collections, which do need members quickly. Microsoft recommends keeping the total under about 200. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates).
 
 <!--- Results --->
 %TestResult%

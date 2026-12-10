@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Heartbeat Discovery keeps client records alive; if it is off, clients are marked inactive and can be deleted by maintenance tasks. Turn it on (the default is every 7 days) and keep its schedule shorter than the Delete Aged Discovery Data task: Administration > Hierarchy Configuration > Discovery Methods > Heartbeat Discovery. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery).
+Turn Heartbeat Discovery on (the default is every 7 days) and keep its schedule shorter than the Delete Aged Discovery Data task: Administration > Hierarchy Configuration > Discovery Methods > Heartbeat Discovery. Without it client records are not kept alive, so the inactive-client count in this report cannot be trusted; fix this before sizing the migration. If the site will be switched off within a few weeks, it can be left as it is, with a note that client records may be stale. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery).
 
 <!--- Results --->
 %TestResult%

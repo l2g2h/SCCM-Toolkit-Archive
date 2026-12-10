@@ -1781,3 +1781,16 @@ Describe 'What to do per check (drafts awaiting review)' {
         $page | Should -Match '\[Microsoft''s documentation\]\(https://learn\.microsoft\.com/'
     }
 }
+
+Describe 'Export-SctHtmlReport: what to do' {
+    It 'says what to do under a Fail or Warning finding, and not under a Pass' {
+        $rows = @(
+            [pscustomobject]@{ Id = 'SCT.CLOUD.004'; Name = 'Clients talk over HTTPS or Enhanced HTTP'; Area = 'Cloud attach'; Priority = 'High'; Status = 'Fail'; Summary = 'Plain HTTP is allowed.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Verified = $false; VerifiedOn = ''; Data = $null; CheckedAt = (Get-Date) }
+            [pscustomobject]@{ Id = 'SCT.SITE.001'; Name = 'Site version is in support'; Area = 'Site'; Priority = 'Medium'; Status = 'Pass'; Summary = 'Supported.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Verified = $false; VerifiedOn = ''; Data = $null; CheckedAt = (Get-Date) }
+        )
+        $page = Get-Content -LiteralPath ($rows | Export-SctHtmlReport -Path (Join-Path $TestDrive 'todo.html')).FullName -Raw
+        $page | Should -Match 'What to do:</b> Turn on Enhanced HTTP'
+        $page | Should -Match '<a href="https://learn\.microsoft\.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http">Microsoft''s documentation</a>\.'
+        ([regex]::Matches($page, 'What to do:')).Count | Should -Be 1
+    }
+}

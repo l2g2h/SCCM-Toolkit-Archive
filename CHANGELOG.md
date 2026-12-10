@@ -11,7 +11,10 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   needs attention" (Fail and Warning rows); `Export-SccmReportSet.ps1` passes it.
 - Pack 0.5.2: the "Remediation action" of each imported site test page now holds that text, so Maester's report and
   the `Recommendation` field of the run script's rows carry it.
-- Not yet in the HTML findings page or the saved results file.
+- Reviewed and set by the maintainer so far (2026-12-09): ACCT.001, ACCT.002, BG.001, CLIENT.001, CLIENT.002,
+  CLIENT.003, CLIENT.004, CLIENT.005; the others are still drafts.
+- Site module 0.17.1: the HTML findings page shows it under each Fail or Warning finding. Not in the saved results
+  file: the text comes from the module at report time, so a wording change reaches old runs too.
 
 ## Intune report: left behind, what to do, Word: site module 0.16.0, Word module 0.2.0 (unreleased, not yet used on real results)
 

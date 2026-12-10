@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Compare the number of clients the site reports as enrolled with what Intune holds. For clients that are not enrolled, read CoManagementHandler.log on a sample device: the usual causes are a device that is not hybrid joined or joined, a user without an Intune licence, or an enrollment restriction. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor).
+Compare the number of clients the site reports as enrolled with what Intune holds. The usual causes for a client that is not enrolled are a device that is not hybrid joined or joined, a user without an Intune licence, or an enrollment restriction. To find which, run the device module of this toolkit on a sample of those devices (its join state and enrollment checks name the cause), or read CoManagementHandler.log on the device. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor).
 
 <!--- Results --->
 %TestResult%

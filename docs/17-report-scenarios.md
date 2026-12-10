@@ -31,9 +31,9 @@ The pages behind it: `Export-SctHtmlReport` (site findings), `Export-SctSiteDocu
 
 Kept here as design points, not decisions. Each is something a real run will show better than a guess.
 
-1. **Recommendation text per finding.** The site checks and Intune tests say what was found, not what to do about it. Where should a "what to do" come from: the check's help, a table, the Microsoft source link?
-2. **A Word document for the Intune scenario**, and Intune findings inside the CoManagement Word document. Today Word is built from site checks only.
-3. **What a post-migration (Intune) report should prove.** Candidate facts: no device still co-managed or hybrid joined; no user still synchronised; every site workload has an assigned Intune replacement; no client left on devices (device check 017); Group Policy settings accounted for. Most exist as tests; a single "left behind" section does not.
+1. **Recommendation text per finding.** Built 2026-12-09 for the Intune and Entra tests: each row carries the "Remediation action" text of the test's own page, shown as "What to do". Still open for the 26 site checks that can end in a finding: no such text exists yet; it is to be drafted from Microsoft's documentation and put to the maintainer one check at a time.
+2. **A Word document for the Intune scenario**, and Intune findings inside the CoManagement Word document. First version built 2026-12-09 (`Export-SctIntuneWordReport`, `Export-SctWordReport -PackResultPath`). To look at again: the layout, once opened in Microsoft Word on real results.
+3. **What a post-migration (Intune) report should prove.** First version built 2026-12-09 as the "Left behind" section (`Get-SctLeftBehind`), with the five lines the maintainer chose: devices still tied to the site, devices still hybrid joined, users still synchronised, Group Policy not carried over, client still installed. Not in it: whether every site workload has an assigned Intune replacement. To look at again after real runs: whether Intune itself can show that the client is still installed (today that line needs the device module), and whether "users still synchronised" belongs for organisations that keep Active Directory on purpose.
 4. **A "could not judge" section** on each page, so rows that failed for lack of access are not mixed with findings.
 5. **Device results in every scenario's summary**, not only as a linked page: how many devices, which checks fail most.
 6. **Executive and technical forms** of the same report.

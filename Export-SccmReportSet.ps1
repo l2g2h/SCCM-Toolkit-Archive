@@ -14,10 +14,11 @@ WHAT IT DOES, in numbered steps shown on screen:
 THREE SCENARIOS (the maintainer's decision, 2026-12-08: different engagements need different reports):
   Site          a Configuration Manager assessment alone. Needs -ResultPath.
   CoManagement  the site AND Intune, for an organisation that is co-managed or moving. Needs -ResultPath and
-                -PackResultPath. Adds the side-by-side page (combined.html) and the Intune page (intune.html).
+                -PackResultPath. Adds the side-by-side page (combined.html), the Intune page (intune.html) and
+                a section on the Intune tests that need attention to the Word document.
   Intune        Intune and Microsoft Entra alone, for an organisation that has left Configuration Manager.
-                Needs -PackResultPath. Writes the Intune page and, when given, the device report. No site pages
-                and no Word document (the Word document is built from site checks).
+                Needs -PackResultPath. Writes the Intune page with its "Left behind" section, a Word document
+                (Intune.docx) and, when given, the device report. No site pages.
 Without -Scenario the script picks one from the files you give: both = CoManagement, only -ResultPath = Site,
 only -PackResultPath = Intune. This is a first version; docs/17-report-scenarios.md says what is to be reviewed.
 
@@ -112,10 +113,15 @@ Write-Step "Scenario: $Scenario"
 # ---- Scenario Intune: no site. Its own short path through the script. --------------------------------------
 if ($Scenario -eq 'Intune') {
     if ($Title -eq 'Configuration Manager assessment') { $Title = 'Intune and Microsoft Entra readiness' }
-    Write-Step '[1/3] Intune page'
-    Export-SctIntuneReport -PackResultPath $PackResultPath -Path (Join-Path $Path 'intune.html') -Title $Title | Out-Null
-    $files.Add([pscustomobject]@{ File = 'intune.html'; Text = 'Intune and Microsoft Entra'; About = 'Every test of the Maester pack, the ones that need attention first.' })
-    Write-Step '[2/3] Device report'
+    Write-Step '[1/4] Intune page'
+    $intunePage = @{ PackResultPath = $PackResultPath; Path = (Join-Path $Path 'intune.html'); Title = $Title; IncludeLeftBehind = $true }
+    if ($DeviceResultPath) {
+        if (-not (Test-Path -LiteralPath $DeviceResultPath)) { throw "Device results folder not found: $DeviceResultPath" }
+        $intunePage['DeviceResultPath'] = $DeviceResultPath
+    }
+    Export-SctIntuneReport @intunePage | Out-Null
+    $files.Add([pscustomobject]@{ File = 'intune.html'; Text = 'Intune and Microsoft Entra'; About = 'What is left behind, the tests that need attention with what to do, then every test of the Maester pack.' })
+    Write-Step '[2/4] Device report'
     if ($DeviceResultPath) {
         if (-not (Test-Path -LiteralPath $DeviceResultPath)) { throw "Device results folder not found: $DeviceResultPath" }
         Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Device\SccmToolkit.Device.psd1') -Force
@@ -123,9 +129,18 @@ if ($Scenario -eq 'Intune') {
         $files.Add([pscustomobject]@{ File = 'devices.html'; Text = 'Devices'; About = "$($deviceReport.Devices) device(s): a line per device, a count per check. The same as data: devices.csv." })
     }
     else { Write-Step '      skipped: no -DeviceResultPath given' }
-    Write-Step '[3/3] Summary page'
     $pack = @([System.IO.File]::ReadAllText($PackResultPath) | ConvertFrom-Json)
     $pack = @($pack | ForEach-Object { $_ } | Where-Object { "$($_.Id)" -notmatch '^MP\.CMMIG\.9\d+$' })
+    Write-Step '[3/4] Word document'
+    if (-not $NoWord) {
+        Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
+        $leftArgs = @{ PackResult = $pack }
+        if ($DeviceResultPath) { $leftArgs['DeviceResultPath'] = $DeviceResultPath }
+        Export-SctIntuneWordReport -PackResultPath $PackResultPath -Path (Join-Path $Path 'Intune.docx') -LeftBehind @(Get-SctLeftBehind @leftArgs) -Title $Title -PreparedFor $PreparedFor -PreparedBy $PreparedBy | Out-Null
+        $files.Add([pscustomobject]@{ File = 'Intune.docx'; Text = 'Word document'; About = 'The same as one document to hand over: what is left behind, what needs attention and what to do, every test.' })
+    }
+    else { Write-Step '      skipped: -NoWord' }
+    Write-Step '[4/4] Summary page'
     $b = New-Object System.Text.StringBuilder
     [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>")
     [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b;max-width:70rem}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Failed,.Error{color:#a4262c;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped,.NotRun{color:#005a9e;font-weight:600}.Passed{color:#0b6a0b}.note{color:#555;font-size:.85rem}ul.files li{margin:.4rem 0}</style></head><body>')
@@ -143,7 +158,7 @@ if ($Scenario -eq 'Intune') {
     [void]$b.AppendLine('<h2>The reports in this folder</h2><ul class="files">')
     foreach ($f in $files) { [void]$b.AppendLine("<li><a href=`"$($f.File)`">$(& $encode $f.Text)</a>: $(& $encode $f.About)</li>") }
     [void]$b.AppendLine('</ul>')
-    [void]$b.AppendLine('<p class="note">No Word document in this scenario yet: it is built from site checks. None of the Intune tests has yet been proven against a production tenant.</p>')
+    [void]$b.AppendLine('<p class="note">None of the Intune tests has yet been proven against a production tenant.</p>')
     [void]$b.AppendLine('</body></html>')
     $index = Join-Path $Path 'index.html'
     [System.IO.File]::WriteAllText($index, $b.ToString(), (New-Object System.Text.UTF8Encoding($false)))
@@ -190,6 +205,8 @@ if (-not $NoWord) {
     Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
     $word = @{ Result = $rows; Path = (Join-Path $Path 'Assessment.docx'); Title = $Title; PreparedFor = $PreparedFor; PreparedBy = $PreparedBy }
     if ($DeviceResultPath) { $word['DeviceResultPath'] = $DeviceResultPath }
+    # Co-management: the Intune tests that need attention go into the same document.
+    if ($Scenario -eq 'CoManagement' -and $PackResultPath) { $word['PackResultPath'] = $PackResultPath }
     Export-SctWordReport @word | Out-Null
     $files.Add([pscustomobject]@{ File = 'Assessment.docx'; Text = 'Word document'; About = 'The assessment as one document to hand over.' })
 }

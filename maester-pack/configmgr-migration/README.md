@@ -103,6 +103,8 @@ This is how every pack listed on [packs.maester.cloud](https://packs.maester.clo
 # Once per run folder. Shows what the pack can reach and asks before it installs.
 $env:MAESTER_DISABLE_TELEMETRY = '1'      # leave out to let Maester count the install (see below)
 Install-MtPack l2g2h/SCCM-Toolkit/maester-pack/configmgr-migration
+# In the first 72 hours after a release, name the release and override the wait:
+# Install-MtPack l2g2h/SCCM-Toolkit/maester-pack/configmgr-migration -Version v0.1.0-preview.1 -IncludeRecent
 
 # Each run.
 Connect-Maester -Service Graph -IncludePreview
@@ -147,7 +149,7 @@ Useful forms:
 .\Invoke-CmMigrationPack.ps1 -SiteOnly -SiteResultsPath .\Output\20261208-090000\results.json
 ```
 
-It checks and installs the Graph module if missing, loads Maester, signs you in (not with `-SiteOnly`), runs the tests and writes `results.json`, `results.csv` and `summary.md` to `.\Output\<time stamp>\`. It never sends telemetry: it uses `Invoke-MtTest`, which has none. `Get-Help .\Invoke-CmMigrationPack.ps1 -Full` has the options.
+It checks and installs the Graph module if missing, loads Maester, signs you in (not with `-SiteOnly`), runs the tests and writes `results.json`, `results.csv` and `summary.md` to `.\Output\<time stamp>\`. Each row holds `Id`, `Title`, `Result`, `Severity`, `Detail`, `Recommendation` (what to do: the "Remediation action" section of the test's page) and `Links` (its "Related links"); fields are added over time, not renamed. It never sends telemetry: it uses `Invoke-MtTest`, which has none. `Get-Help .\Invoke-CmMigrationPack.ps1 -Full` has the options.
 
 By hand, in a session where Maester 3.0 is loaded and `Connect-Maester` has been run:
 

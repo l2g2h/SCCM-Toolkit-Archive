@@ -4003,7 +4003,9 @@ function Export-SctHtmlReport {
     .DESCRIPTION
     One file, no scripts, no external files, so it can be mailed or attached. Order: Fail, Warning, Investigate, Skipped, Info,
     Pass; inside each, High priority first. The check name links to its Microsoft Learn page. A check that reads
-    undocumented data is marked "(unconfirmed data source)". All text from the site is HTML-encoded.
+    undocumented data is marked "(unconfirmed data source)". A Fail or Warning row also says what to do, for the
+    checks that have advice (Get-SctCheck, column WhatToDo; drafts awaiting the maintainer's review). All text from
+    the site is HTML-encoded.
     Overwrites an existing file. Returns the file.
     .PARAMETER Result
     Result rows. Accepts the pipeline.
@@ -4064,6 +4066,12 @@ function Export-SctHtmlReport {
             if ($item.Source) { $nameCell = "<a href=`"$(& $encode $item.Source)`">$nameCell</a>" }
             $finding = & $encode $item.Summary
             if ([string]$item.DataSource -eq 'Undocumented') { $finding = $finding + ' <span class="note">(unconfirmed data source)</span>' }
+            # What to do, for a finding (Fail or Warning) whose check has advice. Its closing link becomes clickable.
+            if ($status -in @('Fail', 'Warning') -and $script:SctWhatToDoTable.ContainsKey([string]$item.Id)) {
+                $advice = & $encode $script:SctWhatToDoTable[[string]$item.Id]
+                $advice = [regex]::Replace($advice, 'See (https://\S+)$', 'See <a href="$1">Microsoft''s documentation</a>.')
+                $finding = $finding + "<br><span class=`"todo`"><b>What to do:</b> $advice</span>"
+            }
             $verifiedCell = 'No'
             $verifiedOn = Get-SctRowValue -Row $item -Name 'VerifiedOn'
             if (Get-SctRowValue -Row $item -Name 'Verified') { $verifiedCell = 'Yes' }

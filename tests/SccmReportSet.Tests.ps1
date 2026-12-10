@@ -26,9 +26,33 @@ Describe 'Export-SccmReportSet.ps1' {
     }
     It 'adds the combined page, the device report and the Word document when asked' {
         $r = & $script:Script -ResultPath (Join-Path $script:Run 'results.json') -PackResultPath (Join-Path $script:Run 'pack.json') -DeviceResultPath $script:Devices -PreparedFor 'Contoso' 6>$null
-        ($r.Files -join ',') | Should -Be 'findings.html,site-documentation.html,combined.html,devices.html,Assessment.docx'
+        ($r.Files -join ',') | Should -Be 'findings.html,site-documentation.html,combined.html,intune.html,devices.html,Assessment.docx'
         foreach ($f in $r.Files) { Test-Path -LiteralPath (Join-Path $r.Folder $f) | Should -Be $true }
         (Get-Content -LiteralPath $r.Index -Raw) | Should -Match 'Prepared for Contoso'
+    }
+    It 'picks the scenario from the files given and names it on the summary page' {
+        $r = & $script:Script -ResultPath (Join-Path $script:Run 'results.json') -Path (Join-Path $TestDrive 's1') -NoWord 6>$null
+        $r.Scenario | Should -Be 'Site'
+        $r = & $script:Script -ResultPath (Join-Path $script:Run 'results.json') -PackResultPath (Join-Path $script:Run 'pack.json') -Path (Join-Path $TestDrive 's2') -NoWord 6>$null
+        $r.Scenario | Should -Be 'CoManagement'
+        ($r.Files -join ',') | Should -Be 'findings.html,site-documentation.html,combined.html,intune.html'
+        (Get-Content -LiteralPath $r.Index -Raw) | Should -Match 'Scenario: CoManagement'
+    }
+    It 'writes the Intune scenario without any site file: the Intune page, no site pages, no Word document' {
+        $r = & $script:Script -PackResultPath (Join-Path $script:Run 'pack.json') -DeviceResultPath $script:Devices -Path (Join-Path $TestDrive 's3') 6>$null
+        $r.Scenario | Should -Be 'Intune'
+        ($r.Files -join ',') | Should -Be 'intune.html,devices.html'
+        Test-Path -LiteralPath (Join-Path $r.Folder 'findings.html') | Should -Be $false
+        Test-Path -LiteralPath (Join-Path $r.Folder 'Assessment.docx') | Should -Be $false
+        $page = Get-Content -LiteralPath (Join-Path $r.Folder 'intune.html') -Raw
+        $page | Should -Match 'MP\.CMMIG\.2001'
+        (Get-Content -LiteralPath $r.Index -Raw) | Should -Match 'no Configuration Manager site'
+    }
+    It 'leaves the site rows out when the Site scenario is asked for with an Intune file, and refuses a scenario without its file' {
+        $r = & $script:Script -Scenario Site -ResultPath (Join-Path $script:Run 'results.json') -PackResultPath (Join-Path $script:Run 'pack.json') -Path (Join-Path $TestDrive 's4') -NoWord 6>$null
+        ($r.Files -join ',') | Should -Be 'findings.html,site-documentation.html'
+        { & $script:Script -Scenario CoManagement -ResultPath (Join-Path $script:Run 'results.json') -Path (Join-Path $TestDrive 's5') 6>$null } | Should -Throw
+        { & $script:Script -Path (Join-Path $TestDrive 's6') 6>$null } | Should -Throw
     }
     It 'stops with a clear message when the results file is missing' {
         { & $script:Script -ResultPath (Join-Path $TestDrive 'nothing.json') 6>$null } | Should -Throw

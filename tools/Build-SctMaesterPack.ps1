@@ -23,10 +23,10 @@ WHAT IT WRITES, per check:
   tests/Test.MP.CMMIG.9nnn.md    the page Maester shows: what the check does and where the result came from
 
 RATINGS, decided by the maintainer 2026-12-08 ("utilize Maester's system fully"; to be reviewed after live runs):
-  Severity = the check's Priority (High, Medium, Low); an Info row is reported with severity Info. Both are set
-  AT RUN TIME by the helper, and the attribute carries no Severity: Maester prefers the attribute's severity to
-  the row's, so a fixed value there made Info rows show the check's priority (found by the offline run test).
-  Cost: Maester's test list shows no severity for these tests until they have run.
+  Severity = the check's Priority (High, Medium, Low), written into each test's attribute so Maester's list of
+  tests shows it before a run (maintainer's decision 2026-12-08, after seeing both ways). Consequence he
+  accepted: a row that only informs (toolkit status Info) carries its check's Priority as severity, not Info,
+  because Maester lets the attribute's severity win over anything the test reports at run time.
   UserImpact and ImplementationCost come from $FixRating below: how much end users notice the fix, and the
   effort of the fix. The maintainer set each value on 2026-12-08, question by question. Checks that only inform
   have none.
@@ -162,6 +162,7 @@ function $functionName {
         Feature = '$($area -replace "'", "''")',
         Area = 'Site assessment',
         ResourceType = 'Site',
+        Severity = '$($check.Priority)',
 $rating        Service = 'None',
         Tag = ('ConfigMgrSite', '$($check.Id)')
     )]
@@ -169,9 +170,7 @@ $rating        Service = 'None',
     [OutputType([bool])]
     param()
 
-    # Severity is given at run time (the check's priority, or Info for an information row): Maester lets the
-    # attribute's severity win over the row's, so a fixed one here would hide Info.
-    return Invoke-CmSiteImportedCheck -Id '$($check.Id)' -Priority '$($check.Priority)'
+    return Invoke-CmSiteImportedCheck -Id '$($check.Id)'
 }
 "@
     $verified = 'Not yet compared with the console on a live site.'

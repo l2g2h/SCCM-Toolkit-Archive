@@ -1,6 +1,6 @@
 @{
     RootModule           = 'SccmToolkit.psm1'
-    ModuleVersion        = '0.14.2'
+    ModuleVersion        = '0.15.0'
     GUID                 = '6f0f3a52-8f7e-4a3d-9c57-2b1d4e9a7c10'
     Author               = 'SCCM-Toolkit contributors'
     Copyright            = '(c) SCCM-Toolkit contributors. MIT License.'
@@ -72,6 +72,7 @@
         'Compare-SctResult'
         'Export-SctHtmlReport'
         'Export-SctCombinedReport'
+        'Export-SctIntuneReport'
         'Export-SctSiteDocumentation'
         'Export-SctVerificationSheet'
         'Export-SctApplicationInventory'

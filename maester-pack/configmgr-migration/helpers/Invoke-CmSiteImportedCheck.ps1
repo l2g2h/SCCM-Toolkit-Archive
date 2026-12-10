@@ -10,12 +10,13 @@
       Fail         -> Failed, text starts "Fail:"
       Warning      -> Failed, text starts "Warning:"  (both are decided findings; Maester keeps Investigate for
                       what a person has to decide)
-      Info         -> Passed, with severity Info for this row
+      Info         -> Passed (text starts "Info:")
       Investigate  -> Investigate (the toolkit could not judge, or could not run the check)
       Skipped      -> Skipped (nothing to judge)
       not in file  -> Skipped, saying the check is not in the imported run
       no file      -> Investigate: the test could not run
-    Severity is set here for every row: the check's Priority, or Info for an Info row.
+    Severity is NOT set here: it is the check's Priority, written in each test's attribute (maintainer's decision
+    2026-12-08). An Info row therefore shows its check's Priority as severity; its text still starts "Info:".
     The result text carries the check's summary, when the assessment ran, the toolkit version, whether the
     check has been compared with the console, and its source link. The row's Data is NOT shown: it can hold
     server and account names in bulk.
@@ -23,23 +24,17 @@
     .PARAMETER Id
     The site check's Id, for example SCT.SITE.001.
 
-    .PARAMETER Priority
-    The check's priority from the module's check list, written into each generated test. It becomes the row's
-    severity, except for an Info row. The test's attribute carries no severity, because Maester would let it win
-    over the one given here.
-
     .OUTPUTS
     $true, $false, or nothing after a skip.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
     param(
-        [Parameter(Mandatory)] [string] $Id,
-        [ValidateSet('High', 'Medium', 'Low')] [string] $Priority = 'Medium'
+        [Parameter(Mandatory)] [string] $Id
     )
     $run = Get-CmSiteResult
     if ($run.Error) {
-        Add-MtTestResultDetail -Investigate -Severity $Priority -Result "This test could not run, so it says nothing about the site yet. $($run.Error)"
+        Add-MtTestResultDetail -Investigate -Result "This test could not run, so it says nothing about the site yet. $($run.Error)"
         return $false
     }
     if (-not $run.Rows.ContainsKey($Id)) {
@@ -64,19 +59,19 @@
         return $null
     }
     if ($status -eq 'Investigate') {
-        Add-MtTestResultDetail -Investigate -Severity $Priority -Result ("Investigate: $summary" + $foot)
+        Add-MtTestResultDetail -Investigate -Result ("Investigate: $summary" + $foot)
         return $false
     }
     if ($status -eq 'Info') {
-        Add-MtTestResultDetail -Severity 'Info' -Result ("Info: $summary" + $foot)
+        Add-MtTestResultDetail -Result ("Info: $summary" + $foot)
         return $true
     }
     if ($status -eq 'Pass') {
-        Add-MtTestResultDetail -Severity $Priority -Result ("Pass: $summary" + $foot)
+        Add-MtTestResultDetail -Result ("Pass: $summary" + $foot)
         return $true
     }
     if ($status -eq 'Fail' -or $status -eq 'Warning') {
-        Add-MtTestResultDetail -Severity $Priority -Result ("${status}: $summary" + $foot)
+        Add-MtTestResultDetail -Result ("${status}: $summary" + $foot)
         return $false
     }
     Add-MtTestResultDetail -Investigate -Result ("The imported row has a status this pack does not know: '$status'. $summary" + $foot)

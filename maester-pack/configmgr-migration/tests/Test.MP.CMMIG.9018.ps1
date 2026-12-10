@@ -10,6 +10,7 @@
         Feature = 'Site operations',
         Area = 'Site assessment',
         ResourceType = 'Site',
+        Severity = 'Medium',
         UserImpact = 'Medium',
         ImplementationCost = 'Medium',
         Service = 'None',
@@ -19,7 +20,5 @@
     [OutputType([bool])]
     param()
 
-    # Severity is given at run time (the check's priority, or Info for an information row): Maester lets the
-    # attribute's severity win over the row's, so a fixed one here would hide Info.
-    return Invoke-CmSiteImportedCheck -Id 'SCT.OPS.002' -Priority 'Medium'
+    return Invoke-CmSiteImportedCheck -Id 'SCT.OPS.002'
 }

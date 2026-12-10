@@ -55,6 +55,24 @@ folder and otherwise end as Investigate ("could not run").
 .PARAMETER SiteOnly
 Run only the imported site tests. No sign-in and no tenant are needed: the tests read the results file.
 
+.PARAMETER IntuneOnly
+Run only the Intune and Microsoft Entra tests and leave the 56 imported site tests out of the run and of the
+results. For a tenant with no Configuration Manager site, or when no site assessment is at hand.
+Cannot be given together with -SiteOnly or -SiteResultsPath.
+
+.PARAMETER MaesterReport
+OFF unless you give it. Also writes Maester's own report (HTML, JSON, markdown) into a subfolder "maester"
+of the run folder. Maester only makes that report for an INSTALLED pack, so with this switch the script
+first installs the pack from this repository's folder into the folder you run from (Install-MtPack with
+-Scope Project), then runs it with Invoke-Maester -Pack CMMIG -SkipBuiltIn. The tests run once; this
+script's own result files are written from the same run.
+What that leaves behind: maester-config.json and maester-packs.lock.json in the folder you run from (both
+name the path of this repository on your computer), and a copy of the pack in Maester's pack store under
+your user profile (.maester\packs). Nothing is sent anywhere: a local folder is not reported by
+Install-MtPack, Invoke-Maester is called with -DisableTelemetry, and MAESTER_DISABLE_TELEMETRY is set to 1
+for the length of the run. Without this switch none of this happens.
+TRIED ONLY WITH MADE-UP DATA on PowerShell 7 under Linux; not yet on Windows or against a tenant.
+
 .EXAMPLE
 .\Invoke-CmMigrationPack.ps1
 
@@ -62,8 +80,18 @@ Run only the imported site tests. No sign-in and no tenant are needed: the tests
 .\Invoke-CmMigrationPack.ps1 -SiteOnly -SiteResultsPath .\Output\20261208-090000\results.json
 
 Shows a site assessment as Maester results (results.json, results.csv, summary.md). No sign-in.
-Maester's own HTML report is not written by this script yet: Maester only makes it for an installed pack,
-and how to install it for that purpose is the maintainer's open decision (see the pack's README).
+Add -MaesterReport to get Maester's own HTML report as well.
+
+.EXAMPLE
+.\Invoke-CmMigrationPack.ps1 -MaesterReport
+
+Runs the pack through Maester itself, so the run folder also holds Maester's HTML report (folder "maester").
+See the parameter for what that leaves in the folder you run from.
+
+.EXAMPLE
+.\Invoke-CmMigrationPack.ps1 -IntuneOnly
+
+Runs the 31 Intune and Microsoft Entra tests and nothing else.
 
 .EXAMPLE
 .\Invoke-CmMigrationPack.ps1 -SiteResultsPath .\Output\20261208-090000\results.json
@@ -87,11 +115,14 @@ param(
     [switch] $SkipInstall,
     [switch] $Quiet,
     [string] $SiteResultsPath,
-    [switch] $SiteOnly
+    [switch] $SiteOnly,
+    [switch] $IntuneOnly,
+    [switch] $MaesterReport
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+if ($IntuneOnly -and ($SiteOnly -or $SiteResultsPath)) { throw '-IntuneOnly leaves the site tests out; it cannot be combined with -SiteOnly or -SiteResultsPath.' }
 $started = Get-Date
 $detail = -not $Quiet          # passed as -Verbose: to the commands whose progress is worth seeing
 function Write-Step { param([string] $Text) Write-Host $Text }
@@ -198,19 +229,54 @@ if ($SiteResultsPath) {
     if (Test-Path -LiteralPath $localConfig) { $config += $localConfig }
     $config += [pscustomobject]@{ GlobalSettings = [pscustomobject]@{ 'ConfigMgrSite.ResultsPath' = $siteFile } }
 }
-elseif (-not (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'results.json'))) {
-    Write-Step '         No -SiteResultsPath and no results.json in this folder: the 56 imported site tests (9xxx) will end as Investigate ("could not run"). Give -SiteResultsPath to include a site assessment.'
+elseif (-not $IntuneOnly -and -not (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'results.json'))) {
+    Write-Step '         No -SiteResultsPath and no results.json in this folder: the 56 imported site tests (9xxx) will end as Investigate ("could not run"). Give -SiteResultsPath to include a site assessment, or -IntuneOnly to leave those tests out.'
 }
 $siteIds = @(Get-ChildItem -LiteralPath (Join-Path $packPath 'tests') -Filter 'Test.MP.CMMIG.9*.ps1' | ForEach-Object { $_.BaseName -replace '^Test\.', '' })
 $run = @{ Path = $packPath }
 if ($null -ne $config) { $run['Config'] = $config }
 if ($SiteOnly) { $run['Id'] = $siteIds }
-$rows = @(Invoke-MtTest @run -Verbose:$detail)
+if ($IntuneOnly) {
+    $run['Id'] = @(Get-ChildItem -LiteralPath (Join-Path $packPath 'tests') -Filter 'Test.MP.CMMIG.*.ps1' | ForEach-Object { $_.BaseName -replace '^Test\.', '' } | Where-Object { $siteIds -notcontains $_ })
+}
+$folder = Join-Path $OutputPath $started.ToString('yyyyMMdd-HHmmss')
+$maesterFolder = $null
+if ($MaesterReport) {
+    # Maester writes its own report only for an installed pack (run on a bare folder, the pack's helper
+    # functions are not loaded and every test ends as Error). So: install from this folder into the folder
+    # the script is run from, then run through Invoke-Maester. No telemetry at any point.
+    $oldTelemetry = $env:MAESTER_DISABLE_TELEMETRY
+    $env:MAESTER_DISABLE_TELEMETRY = '1'
+    try {
+        Write-Step '         -MaesterReport: installing the pack from this repository into the current folder (writes maester-config.json and maester-packs.lock.json here; nothing is sent anywhere)'
+        Install-MtPack $packPath -Scope Project -Force -NonInteractive -AcceptRisk Low | Out-Null
+        $maesterFolder = Join-Path $folder 'maester'
+        [void](New-Item -ItemType Directory -Path $maesterFolder -Force)
+        $maesterRun = @{
+            Pack = 'CMMIG'; SkipBuiltIn = $true; DisableTelemetry = $true; SkipGraphConnect = $true
+            SkipVersionCheck = $true; NonInteractive = $true; NoLogo = $true; PassThru = $true
+            OutputFolder = $maesterFolder
+        }
+        if ($null -ne $config) {
+            # The install has just written the pack into the local maester-config.json; pass it along with
+            # the setting, because -Config stops Maester looking for the file by itself.
+            $maesterRun['Config'] = @((Join-Path (Get-Location).Path 'maester-config.json'), $config[-1])
+        }
+        if ($run.ContainsKey('Id')) { $maesterRun['TestId'] = $run['Id'] }
+        if ($Quiet) { $maesterRun['Verbosity'] = 'None' }
+        $maesterResult = Invoke-Maester @maesterRun
+        # With -SiteOnly or -IntuneOnly Maester lists the tests left out as NotRun; they stay out of this script's files.
+        $rows = @($maesterResult.Tests | Where-Object { "$($_.Result)" -ne 'NotRun' })
+    }
+    finally { $env:MAESTER_DISABLE_TELEMETRY = $oldTelemetry }
+}
+else {
+    $rows = @(Invoke-MtTest @run -Verbose:$detail)
+}
 foreach ($row in $rows) { Write-Host ('         {0,-12} {1,-15} {2}' -f $row.Result, $row.Id, $row.Title) }
 
 # ---- Step 5: write the results ---------------------------------------------------------------------------
 Write-Step "Step 5 of 5: writing results ($(Get-Elapsed))"
-$folder = Join-Path $OutputPath $started.ToString('yyyyMMdd-HHmmss')
 [void](New-Item -ItemType Directory -Path $folder -Force)
 $flat = @(foreach ($row in $rows) {
         $text = "$($row.ResultDetail.TestResult)".Trim()
@@ -244,4 +310,5 @@ $lines.Add('These files name devices of the tenant. Keep them out of public plac
 Write-Host ''
 Write-Host "Pack finished in $(Get-Elapsed): $summaryCounts"
 Write-Host "Results: $folder"
+if ($maesterFolder) { Write-Host "Maester's own report: $maesterFolder" }
 Write-Host 'These files name devices of the tenant. Keep them out of public places.'

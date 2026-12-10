@@ -53,7 +53,7 @@ try {
         (& $idOf 'SCT.SITE.001') = @{ Result = 'Passed'; Starts = 'Pass:' }
         (& $idOf 'SCT.SITE.002') = @{ Result = 'Failed'; Starts = 'Fail:'; Severity = 'High' }
         (& $idOf 'SCT.SUP.003')  = @{ Result = 'Failed'; Starts = 'Warning:' }
-        (& $idOf 'SCT.REPL.001') = @{ Result = 'Passed'; Starts = 'Info:'; Severity = 'Info' }
+        (& $idOf 'SCT.REPL.001') = @{ Result = 'Passed'; Starts = 'Info:'; Severity = 'High' }   # an Info row keeps its check's priority
         (& $idOf 'SCT.SRV.001')  = @{ Result = 'Investigate'; Starts = 'Investigate:' }
         (& $idOf 'SCT.BG.001')   = @{ Result = 'Skipped' }
         (& $idOf 'SCT.ACCT.001') = @{ Result = 'Skipped' }

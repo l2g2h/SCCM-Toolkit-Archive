@@ -90,3 +90,8 @@ jobs:
       - name: Run the Intune pack offline
         shell: pwsh
         run: ./tests/IntunePack.OfflineRun.ps1 -MaesterModule "$env:RUNNER_TEMP/maester/powershell/Maester.psd1"
+      # Runs the run script with -MaesterReport: installs the pack from the local folder and runs it through
+      # Invoke-Maester, so Maester's own HTML report is written. Empty made-up tenant; nothing is sent anywhere.
+      - name: Run the pack with Maester's own report offline
+        shell: pwsh
+        run: ./tests/MaesterReport.OfflineRun.ps1 -MaesterPath "$env:RUNNER_TEMP/maester"

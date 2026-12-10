@@ -2,18 +2,17 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
-## What to do for site findings (drafts): site module 0.17.0, Word module 0.3.0, pack 0.5.2 (unreleased)
+## What to do for site findings: site module 0.17.2, Word module 0.3.0, pack 0.5.3 (unreleased)
 
-- **Drafts awaiting the maintainer's review, one check at a time.** A "what to do" text for each of the 26 site checks
+- A "what to do" text for each of the 26 site checks
   that can end in Fail or Warning, written from the Microsoft pages the checks already cite, each ending with its
   link. Advice to weigh; the toolkit runs none of it.
 - `Get-SctCheck` has a `WhatToDo` column. `Export-SctWordReport -WhatToDo <table>` adds a "What to do" column to "What
   needs attention" (Fail and Warning rows); `Export-SccmReportSet.ps1` passes it.
 - Pack 0.5.2: the "Remediation action" of each imported site test page now holds that text, so Maester's report and
   the `Recommendation` field of the run script's rows carry it.
-- Reviewed and set by the maintainer so far (2026-12-09): ACCT.001, ACCT.002, BG.001, CLIENT.001, CLIENT.002,
-  CLIENT.003, CLIENT.004, CLIENT.005, CLOUD.004, COLL.001, COMGMT.001, COMGMT.005, DISC.001, OPS.001, OPS.002,
-  OPS.003, OPS.004, OPS.005, SEC.001, SEC.002, SEC.005, SITE.001, SITE.002, SRV.001; the others are still drafts.
+- All 26 texts were then reviewed and set by the maintainer, one check at a time (2026-12-09). They are
+  written for a site that is being migrated or retired.
 - Site module 0.17.1: the HTML findings page shows it under each Fail or Warning finding. Not in the saved results
   file: the text comes from the module at report time, so a wording change reaches old runs too.
 

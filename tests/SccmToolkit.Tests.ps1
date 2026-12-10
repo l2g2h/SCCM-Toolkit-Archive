@@ -1767,7 +1767,7 @@ Describe 'Export-SctIntuneReport: Left behind and What to do' {
     }
 }
 
-Describe 'What to do per check (drafts awaiting review)' {
+Describe 'What to do per check' {
     It 'has advice for exactly the 26 checks that carry a fix rating, each ending with a Microsoft link' {
         $with = @(Get-SctCheck | Where-Object { "$($_.WhatToDo)" })
         $with.Count | Should -Be 26
@@ -1777,7 +1777,7 @@ Describe 'What to do per check (drafts awaiting review)' {
     }
     It 'is written into the Remediation action of the matching imported test page' {
         $page = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\maester-pack\configmgr-migration\tests\Test.MP.CMMIG.9001.md') -Raw
-        $page | Should -Match 'Update the site to a supported current branch version'
+        $page | Should -Match 'Compare the date support ends with the date the migration is planned to finish'
         $page | Should -Match '\[Microsoft''s documentation\]\(https://learn\.microsoft\.com/'
     }
 }
@@ -1789,7 +1789,7 @@ Describe 'Export-SctHtmlReport: what to do' {
             [pscustomobject]@{ Id = 'SCT.SITE.001'; Name = 'Site version is in support'; Area = 'Site'; Priority = 'Medium'; Status = 'Pass'; Summary = 'Supported.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Verified = $false; VerifiedOn = ''; Data = $null; CheckedAt = (Get-Date) }
         )
         $page = Get-Content -LiteralPath ($rows | Export-SctHtmlReport -Path (Join-Path $TestDrive 'todo.html')).FullName -Raw
-        $page | Should -Match 'What to do:</b> Turn on Enhanced HTTP'
+        $page | Should -Match 'What to do:</b> Turn on Enhanced HTTP now'
         $page | Should -Match '<a href="https://learn\.microsoft\.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http">Microsoft''s documentation</a>\.'
         ([regex]::Matches($page, 'What to do:')).Count | Should -Be 1
     }

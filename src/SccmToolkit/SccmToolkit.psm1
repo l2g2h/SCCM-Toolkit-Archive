@@ -161,12 +161,10 @@ $script:SctPairTable = @(
 
 # What to do about a finding, per check. Shown beside "what was found" in the Word document and as the
 # "Remediation action" of the matching Maester test. Only checks that can end in Fail or Warning have an entry.
-# DRAFTED 2026-12-09 from the Microsoft pages each check already cites. The maintainer reviews them one by one
-# (docs/07, item 14). REVIEWED AND SET BY THE MAINTAINER so far (2026-12-09): ACCT.001, ACCT.002, BG.001,
-# CLIENT.001, CLIENT.002, CLIENT.003, CLIENT.004, CLIENT.005, CLOUD.004, COLL.001, COMGMT.001, COMGMT.005,
-# DISC.001, OPS.001, OPS.002, OPS.003, OPS.004, OPS.005, SEC.001, SEC.002, SEC.005, SITE.001, SITE.002,
-# SRV.001.
-# Change a reviewed text only on the maintainer's word. Each is advice to weigh, not an instruction: none of these is run by the
+# Drafted 2026-12-09 from the Microsoft pages each check already cites, then REVIEWED AND SET BY THE MAINTAINER,
+# one check at a time, on 2026-12-09 (all 26). They are written for a site that is being migrated
+# or retired: fix what the move depends on, do not repair what is about to be removed. Change a text only on the
+# maintainer's word. Each is advice to weigh, not an instruction: none of these is run by the
 # toolkit. Keep each to a few sentences, say where in the console, and end with the Microsoft link.
 $script:SctWhatToDoTable = @{
     'SCT.ACCT.001'   = 'Turn on Enhanced HTTP (or HTTPS) and remove the network access account: Administration > Site Configuration > Sites > Configure Site Components > Software Distribution > Network access account. Every client can read the password of this account, so it is a known way to steal a domain credential. After removing it, disable the account or change its password, because clients keep a copy of the old one. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account'
@@ -193,8 +191,8 @@ $script:SctWhatToDoTable = @{
     'SCT.SITE.001'   = 'Compare the date support ends with the date the migration is planned to finish. The migration itself depends on a supported version: cloud attach and co-management can stop working with the service on a site that is out of support, and such a site gets no fixes. If support ends before the last device has moved, update the site first, through Administration > Updates and Servicing, running the prerequisite check before the update. Each version is supported for 18 months. If the site is retired inside the support window, record that as the decision. See https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions'
     'SCT.SITE.002'   = 'Make sure the site can be recovered: either enable the Backup Site Server maintenance task (Administration > Site Configuration > Sites > Site Maintenance) or confirm that a SQL Server backup of the site database is taken and tested, which Microsoft supports as the alternative. Confirm a good backup exists before the first migration change (enabling cloud attach, a site update, removing roles). Keep a final backup after the site is switched off, for audit and for questions about what was deployed. See https://learn.microsoft.com/intune/configmgr/core/servers/manage/backup-and-recovery'
     'SCT.SRV.001'    = 'Do this before anything else in the project: a full disk stops the site, and with it policy and content for every device. For a site that is being migrated the cheapest fix is to remove content that will not move to Intune (see the content distribution finding) and to move backups and old logs off the drive. Extend the volume, or move the content library to another drive, only if a site update is still planned: site updates expand their files on the site server and fail part-way without room. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/the-content-library'
-    'SCT.SRV.002'    = 'Review who is a local administrator of the site server: Computer Management > Local Users and Groups > Groups > Administrators. Anyone in that group can take over the site and every device it manages. Keep it to the accounts and groups that administer the server, replace personal accounts with a group, and remove what is left from old projects. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/security-and-privacy-for-site-administration'
-    'SCT.SUP.003'    = 'Configure the software update point and WSUS to use SSL: put a server certificate on the WSUS site in IIS, require SSL on its virtual directories, run "wsusutil configuressl", then tick "Require SSL communication to the WSUS server" on the software update point: Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties. Without SSL a device on the same network can be fed false update data. See https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl'
+    'SCT.SRV.002'    = 'Remove every member of the local Administrators group of the site server that is not needed today: Computer Management > Local Users and Groups > Groups > Administrators. The site server can install software on every device it manages, so its administrators are as powerful as domain administrators. Replace personal accounts with a group. The migration will add people to this group (consultants, project accounts): note who, and remove them when the project ends. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/security-and-privacy-for-site-administration'
+    'SCT.SUP.003'    = 'Decide first whether Windows updates are moving to Intune update rings or Windows Autopatch soon. If they are, move that workload first and retire this software update point instead of securing it. If they are not moving soon, secure it with SSL: put a server certificate on the WSUS site in IIS, require SSL on its virtual directories, run "wsusutil configuressl", then tick "Require SSL communication to the WSUS server" on the software update point (Administration > Site Configuration > Servers and Site System Roles > Software update point > Properties). Until one of the two is done, a device on the same network can be fed false update data, so do not let it wait for the end of the project. See https://learn.microsoft.com/intune/configmgr/sum/get-started/software-update-point-ssl'
 }
 
 # Where to look in the Configuration Manager console to compare each check's finding (used by Get-SctCheck
@@ -3852,7 +3850,7 @@ function Get-SctCheck {
     .DESCRIPTION
     Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low),
     DataSource (Documented or Undocumented), Verified (has it been confirmed on a live site), VerifiedOn
-    (the Configuration Manager version it was confirmed on), WhatToDo (advice for a finding, for the checks that can end in Fail or Warning; drafts awaiting the maintainer's review) and Requires (Provider for most checks; ServerWmi
+    (the Configuration Manager version it was confirmed on), WhatToDo (advice for a finding, for the checks that can end in Fail or Warning; each text reviewed by the maintainer) and Requires (Provider for most checks; ServerWmi
     for checks that also read Windows on the site server and are skipped when that is refused). Use it to see what a run will cover without touching a site.
     Priority: High = Microsoft documents it as blocking a cutover, or it is a known attack path. Medium = needs a
     replacement or cleanup decision. Low = context.
@@ -4008,7 +4006,7 @@ function Export-SctHtmlReport {
     One file, no scripts, no external files, so it can be mailed or attached. Order: Fail, Warning, Investigate, Skipped, Info,
     Pass; inside each, High priority first. The check name links to its Microsoft Learn page. A check that reads
     undocumented data is marked "(unconfirmed data source)". A Fail or Warning row also says what to do, for the
-    checks that have advice (Get-SctCheck, column WhatToDo; drafts awaiting the maintainer's review). All text from
+    checks that have advice (Get-SctCheck, column WhatToDo). All text from
     the site is HTML-encoded.
     Overwrites an existing file. Returns the file.
     .PARAMETER Result

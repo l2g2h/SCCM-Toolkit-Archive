@@ -55,5 +55,5 @@ source.
 | One document, not one per audience | One |
 | Info rows | Listed in the area tables, not in "What needs attention" |
 | Site documentation (what is there) in Word | Not included; the HTML page and JSON hold it |
-| Intune pack results in Word | Not included; the Maester fork writes Word for Maester results |
+| Intune pack results in Word | Built 2026-12-09, first version: `Export-SctIntuneWordReport -PackResultPath <results.json> -Path Intune.docx [-LeftBehind (Get-SctLeftBehind ...)]` writes the Intune document; `Export-SctWordReport -PackResultPath` adds the Intune tests that need attention to the site document. `Export-SccmReportSet.ps1` does both, by scenario. Not yet opened in Microsoft Word |
 | Branding file and cover picture | Not included |

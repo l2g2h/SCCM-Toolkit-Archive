@@ -10,7 +10,8 @@ WHAT IT DOES, in five numbered steps shown on screen:
   2. Finds and loads Maester, version 3.0 or later.
   3. Signs in to Microsoft Graph through Maester (unless -SkipConnect).
   4. Runs every test of the pack.
-  5. Writes results.json, results.csv and summary.md to <OutputPath>\<yyyyMMdd-HHmmss>\.
+  5. Writes results.json, results.csv and summary.md to <OutputPath>\<yyyyMMdd-HHmmss>\. Each row holds
+     Id, Title, Result, Severity, Detail, Recommendation (what to do, from the test's own page) and Links.
 
 WHAT IT CHANGES: nothing in the tenant. The pack only reads. Graph permissions, all read-only:
 DeviceManagementManagedDevices.Read.All, Device.Read.All (or Directory.Read.All),
@@ -278,10 +279,30 @@ foreach ($row in $rows) { Write-Host ('         {0,-12} {1,-15} {2}' -f $row.Res
 # ---- Step 5: write the results ---------------------------------------------------------------------------
 Write-Step "Step 5 of 5: writing results ($(Get-Elapsed))"
 [void](New-Item -ItemType Directory -Path $folder -Force)
+# "What to do" and the links come from each test's own page (tests\Test.<Id>.md, the sections "Remediation
+# action" and "Related links"): the same text Maester shows in its report. Empty when a page has no such section.
+function Get-GuideSection {
+    param([string] $Id, [string] $Heading)
+    $page = Join-Path (Join-Path $packPath 'tests') "Test.$Id.md"
+    if (-not (Test-Path -LiteralPath $page)) { return '' }
+    $lines = @(Get-Content -LiteralPath $page)
+    $out = New-Object System.Collections.Generic.List[string]
+    $inside = $false
+    foreach ($line in $lines) {
+        if ($line -match '^#{2,6}\s+(.+?)\s*$') { $inside = ($Matches[1] -eq $Heading); continue }
+        if ($line -match '^<!--') { $inside = $false; continue }
+        if ($inside) { $out.Add($line) }
+    }
+    ($out -join "`n").Trim()
+}
 $flat = @(foreach ($row in $rows) {
         $text = "$($row.ResultDetail.TestResult)".Trim()
         if (-not $text) { $text = "$($row.ReasonDetail)".Trim() }
-        [pscustomobject]@{ Id = $row.Id; Title = $row.Title; Result = "$($row.Result)"; Severity = "$($row.Severity)"; Detail = $text }
+        [pscustomobject]@{
+            Id = $row.Id; Title = $row.Title; Result = "$($row.Result)"; Severity = "$($row.Severity)"; Detail = $text
+            Recommendation = (Get-GuideSection -Id "$($row.Id)" -Heading 'Remediation action')
+            Links = (Get-GuideSection -Id "$($row.Id)" -Heading 'Related links')
+        }
     })
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $folder 'results.json'), ($flat | ConvertTo-Json -Depth 5), $utf8)

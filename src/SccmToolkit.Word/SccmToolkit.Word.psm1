@@ -60,6 +60,9 @@ function Export-SctWordReport {
     The .docx file to write. An existing file is replaced.
     .PARAMETER DeviceResultPath
     Folder or share holding the device module's results files (<computer name>.json).
+    .PARAMETER PackResultPath
+    The results.json of an Intune pack run (Invoke-CmMigrationPack.ps1). Adds a section "Intune and Microsoft
+    Entra": its counts and the tests that need attention, with what to do. For the co-management scenario.
     .PARAMETER Title
     Title on the cover.
     .PARAMETER PreparedFor
@@ -82,6 +85,7 @@ function Export-SctWordReport {
         [Parameter(Mandatory = $true, ParameterSetName = 'File')][string] $ResultPath,
         [Parameter(Mandatory = $true)][string] $Path,
         [string] $DeviceResultPath,
+        [string] $PackResultPath,
         [string] $Title = 'Configuration Manager assessment',
         [string] $PreparedFor = '',
         [string] $PreparedBy = '',
@@ -181,6 +185,15 @@ function Export-SctWordReport {
         }
     }
 
+    # Intune and Microsoft Entra (co-management scenario)
+    if ($PackResultPath) {
+        $packRows = @(Get-SctWordPackRow -PackResultPath $PackResultPath)
+        [void]$body.Append((Get-MtWordParagraph -Text 'Intune and Microsoft Entra' -Style Heading1))
+        $packCounts = @(foreach ($s in @('Failed', 'Investigate', 'Error', 'Skipped', 'Passed')) { $n = @($packRows | Where-Object { [string]$_.Result -eq $s }).Count; if ($n -gt 0) { "$s $n" } }) -join ', '
+        [void]$body.Append((Get-MtWordParagraph -Text "What Intune and Microsoft Entra ID show, from a read-only run of the Maester pack: $($packRows.Count) tests ($packCounts). Below are the tests that need attention; the Intune page of the report set lists all of them."))
+        [void]$body.Append((Get-SctWordPackAttention -Row $packRows -AccentColor $AccentColor))
+    }
+
     # Closing note
     [void]$body.Append((Get-MtWordParagraph -Text 'About these results' -Style Heading1))
     $unverified = @($rows | Where-Object { -not [bool](Get-SctWordValue -Row $_ -Name 'Verified') }).Count
@@ -192,4 +205,182 @@ function Export-SctWordReport {
     Export-MtWordDocument -Path $Path -Body $body.ToString() -AccentColor $AccentColor -FooterText $footer -Landscape
 }
 
-Export-ModuleMember -Function Export-SctWordReport
+$script:SctWordPackColor = @{ Failed = 'C62828'; Error = 'C62828'; Investigate = '5C2E91'; Passed = '2E7D32'; Skipped = '005A9E'; NotRun = '005A9E'; Done = '2E7D32'; 'Still to do' = 'C62828'; 'Could not tell' = '5C2E91'; 'Not checked' = '005A9E' }
+
+function Get-SctWordPackCell {
+    <#
+    .SYNOPSIS
+    A table cell with a Maester result word, or a "left behind" state, in its colour, bold. Internal.
+    #>
+    [CmdletBinding()]
+    param([string] $Word)
+    $color = ''
+    if ($script:SctWordPackColor.ContainsKey($Word)) { $color = $script:SctWordPackColor[$Word] }
+    Get-MtWordParagraph -Runs (Get-MtWordRun -Text $Word -Bold -Color $color -Size 19)
+}
+
+function ConvertTo-SctWordPlainText {
+    <#
+    .SYNOPSIS
+    Markdown from a test's result or guide page as plain text for a table cell: links become "text (address)",
+    bold marks and table rules are dropped, table rows become "a: b" lines. Internal.
+    #>
+    [CmdletBinding()]
+    param([string] $Text)
+    if (-not $Text) { return '' }
+    $t = [regex]::Replace($Text, '\[([^\]]+)\]\((https?://[^\s)]+)\)', '$1 ($2)')
+    $t = $t -replace '\*\*', ''
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($line in ($t -split "`r?`n")) {
+        if ($line -match '^\s*\|[\s\-:|]+\|\s*$') { continue }
+        if ($line -match '^\s*\|(.+)\|\s*$') { $lines.Add(((($Matches[1] -split '\|') | ForEach-Object { $_.Trim() }) -join ': ')); continue }
+        $lines.Add($line)
+    }
+    (($lines -join "`n") -replace "(`n){3,}", "`n`n").Trim()
+}
+
+function Get-SctWordPackRow {
+    <#
+    .SYNOPSIS
+    Reads the rows of an Intune pack run from its results.json, without the imported site rows. Internal.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $PackResultPath)
+    if (-not (Test-Path -LiteralPath $PackResultPath)) { throw "Pack results file not found: $PackResultPath" }
+    $pack = @(Get-Content -LiteralPath $PackResultPath -Raw | ConvertFrom-Json)
+    # ConvertFrom-Json hands a top-level list back as one object in Windows PowerShell 5.1; flatten it.
+    @($pack | ForEach-Object { $_ } | Where-Object { "$($_.Id)" -notmatch '^MP\.CMMIG\.9\d+$' })
+}
+
+function Get-SctWordPackAttention {
+    <#
+    .SYNOPSIS
+    The Word table of the pack rows that need attention (Failed, Investigate, Error), most urgent first. Internal.
+    #>
+    [CmdletBinding()]
+    param([AllowEmptyCollection()][object[]] $Row, [string] $AccentColor)
+    $resultRank = @{ Failed = 0; Investigate = 1; Error = 2 }
+    $severityRank = @{ Critical = 0; High = 1; Medium = 2; Low = 3; Info = 4 }
+    $attention = @($Row | Where-Object { $resultRank.ContainsKey([string]$_.Result) } | Sort-Object { $resultRank[[string]$_.Result] }, { if ($severityRank.ContainsKey([string]$_.Severity)) { $severityRank[[string]$_.Severity] } else { 9 } }, Id)
+    if ($attention.Count -eq 0) { return (Get-MtWordParagraph -Text 'No test ended as Failed, Investigate or Error.') }
+    $list = New-Object System.Collections.Generic.List[object]
+    # The loop variable must not be called $row: the parameter $Row is typed as a list and would capture it.
+    foreach ($item in $attention) {
+        $list.Add(@("$($item.Title) ($($item.Id))", (Get-SctWordPackCell -Word ([string]$item.Result)), [string]$item.Severity, (ConvertTo-SctWordPlainText -Text ([string]$item.Detail)), (ConvertTo-SctWordPlainText -Text ([string](Get-SctWordValue -Row $item -Name 'Recommendation')))))
+    }
+    Get-MtWordTable -Header 'Test', 'Result', 'Severity', 'What was found', 'What to do' -Row $list.ToArray() -Width 2700, 1300, 1000, 4480, 3480 -HeaderFill $AccentColor
+}
+
+function Export-SctIntuneWordReport {
+    <#
+    .SYNOPSIS
+    Writes the Intune and Microsoft Entra results of the Maester pack as one Word document.
+    .DESCRIPTION
+    DRAFT: first version, for the maintainer to try. For the third reporting scenario (an organisation that has
+    left Configuration Manager, or wants the Microsoft 365 side alone); the layout follows Export-SctWordReport
+    so the two documents read alike.
+
+    Parts, in order: a cover; "At a glance" (how many tests ended in each result); "Left behind" when -LeftBehind
+    is given; "What needs attention" (Failed, Investigate and Error rows, most urgent first, with what was found
+    and what to do); one section per theme with every test.
+
+    "What to do" is the Recommendation each row carries: the "Remediation action" text of the test's own page,
+    put there by Invoke-CmMigrationPack.ps1. A results file written before that field existed gives an empty column.
+
+    It reads a results file. It reads nothing from the tenant. Imported site rows (MP.CMMIG.9xxx) are left out.
+    .PARAMETER PackResultPath
+    The results.json written by Invoke-CmMigrationPack.ps1.
+    .PARAMETER Path
+    The .docx file to write. An existing file is replaced.
+    .PARAMETER LeftBehind
+    The lines of the "Left behind" section, from Get-SctLeftBehind (module SccmToolkit). Leave out for no section.
+    .PARAMETER Title
+    Title on the cover.
+    .PARAMETER PreparedFor
+    Organization the document is for, shown on the cover.
+    .PARAMETER PreparedBy
+    Who prepared it, shown on the cover and in the footer.
+    .PARAMETER AccentColor
+    Colour of the title, headings and table headers as six hexadecimal digits.
+    .EXAMPLE
+    Export-SctIntuneWordReport -PackResultPath .\Output\20261209-090000\results.json -Path .\Intune.docx -PreparedFor 'Contoso'
+    .EXAMPLE
+    $rows = Get-Content .\results.json -Raw | ConvertFrom-Json
+    Export-SctIntuneWordReport -PackResultPath .\results.json -Path .\Intune.docx -LeftBehind (Get-SctLeftBehind -PackResult $rows)
+    .OUTPUTS
+    The full path of the document.
+    .NOTES
+    The document names policies and counts devices of the tenant: keep it out of public places.
+    Not yet opened in Microsoft Word, and not yet run on the results of a real tenant.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $PackResultPath,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [object[]] $LeftBehind,
+        [string] $Title = 'Intune and Microsoft Entra readiness',
+        [string] $PreparedFor = '',
+        [string] $PreparedBy = '',
+        [string] $AccentColor = '1F3864'
+    )
+    $rows = @(Get-SctWordPackRow -PackResultPath $PackResultPath)
+    $body = New-Object System.Text.StringBuilder
+
+    # Cover
+    [void]$body.Append((Get-MtWordParagraph -Text $Title -Style Title))
+    [void]$body.Append((Get-MtWordParagraph -Text (Get-Date).ToString('yyyy-MM-dd') -Style Subtitle))
+    if ($PreparedFor) { [void]$body.Append((Get-MtWordParagraph -Text "Prepared for $PreparedFor")) }
+    if ($PreparedBy) { [void]$body.Append((Get-MtWordParagraph -Text "Prepared by $PreparedBy")) }
+    [void]$body.Append((Get-MtWordParagraph -Text 'This document reports what a read-only run found in Intune and Microsoft Entra ID. Nothing was changed in the tenant.' -Style Note))
+
+    # At a glance
+    [void]$body.Append((Get-MtWordParagraph -Text 'At a glance' -Style Heading1))
+    $countRows = New-Object System.Collections.Generic.List[object]
+    foreach ($s in @('Failed', 'Investigate', 'Error', 'Skipped', 'NotRun', 'Passed')) {
+        $n = @($rows | Where-Object { [string]$_.Result -eq $s }).Count
+        if ($n -gt 0) { $countRows.Add(@((Get-SctWordPackCell -Word $s), "$n")) }
+    }
+    [void]$body.Append((Get-MtWordParagraph -Text "$($rows.Count) tests were run."))
+    if ($countRows.Count -gt 0) { [void]$body.Append((Get-MtWordTable -Header 'Result', 'Tests' -Row $countRows.ToArray() -Width 4000, 2000 -HeaderFill $AccentColor)) }
+    [void]$body.Append((Get-MtWordParagraph -Text 'Failed: the test read the tenant and found something to fix. Investigate: a person has to look, either because the answer depends on your plans or because the test could not read what it needed (the text says which). Skipped: nothing to judge.' -Style Note))
+
+    # Left behind
+    if ($null -ne $LeftBehind -and @($LeftBehind).Count -gt 0) {
+        [void]$body.Append((Get-MtWordParagraph -Text 'Left behind' -Style Heading1))
+        [void]$body.Append((Get-MtWordParagraph -Text 'Is anything still hanging on to Configuration Manager or Active Directory? "Could not tell" means the test could not answer, not that all is well.'))
+        $list = New-Object System.Collections.Generic.List[object]
+        foreach ($left in @($LeftBehind)) {
+            $list.Add(@([string]$left.Item, (Get-SctWordPackCell -Word ([string]$left.State)), [string]$left.Found, (ConvertTo-SctWordPlainText -Text ([string]$left.WhatToDo))))
+        }
+        [void]$body.Append((Get-MtWordTable -Header 'Item', 'State', 'What was found', 'What to do' -Row $list.ToArray() -Width 3000, 1500, 4230, 4230 -HeaderFill $AccentColor))
+    }
+
+    # What needs attention
+    [void]$body.Append((Get-MtWordParagraph -Text 'What needs attention' -Style Heading1))
+    [void]$body.Append((Get-SctWordPackAttention -Row $rows -AccentColor $AccentColor))
+
+    # Every test by theme (the pack's themes, by the first digit of the test number)
+    [void]$body.Append((Get-MtWordParagraph -Text 'All tests by theme' -Style Heading1))
+    $themes = @(@('1', 'Can Windows devices enrol'), @('2', 'Co-management as Intune sees it'), @('3', 'Join state and identity'), @('4', 'Does Intune hold a replacement for what the site did'))
+    $rank = @{ Failed = 0; Investigate = 1; Error = 2; Skipped = 3; NotRun = 4; Passed = 5 }
+    foreach ($theme in $themes) {
+        $themeRows = @($rows | Where-Object { "$($_.Id)" -match ('^MP\.CMMIG\.' + $theme[0] + '\d+$') } | Sort-Object { if ($rank.ContainsKey([string]$_.Result)) { $rank[[string]$_.Result] } else { 9 } }, Id)
+        if ($themeRows.Count -eq 0) { continue }
+        [void]$body.Append((Get-MtWordParagraph -Text $theme[1] -Style Heading2 -KeepNext))
+        $list = New-Object System.Collections.Generic.List[object]
+        foreach ($row in $themeRows) {
+            $list.Add(@("$($row.Title) ($($row.Id))", (Get-SctWordPackCell -Word ([string]$row.Result)), (ConvertTo-SctWordPlainText -Text ([string]$row.Detail))))
+        }
+        [void]$body.Append((Get-MtWordTable -Header 'What was tested', 'Result', 'What was found' -Row $list.ToArray() -Width 3900, 1700, 7360 -HeaderFill $AccentColor))
+    }
+
+    # Closing note
+    [void]$body.Append((Get-MtWordParagraph -Text 'About these results' -Style Heading1))
+    [void]$body.Append((Get-MtWordParagraph -Text 'None of these tests has yet been proven against a production tenant by the toolkit''s maintainers. Treat their findings as leads to confirm, not as proof.'))
+
+    $footer = $Title
+    if ($PreparedBy) { $footer = "$Title   |   $PreparedBy" }
+    Export-MtWordDocument -Path $Path -Body $body.ToString() -AccentColor $AccentColor -FooterText $footer -Landscape
+}
+
+Export-ModuleMember -Function Export-SctWordReport, Export-SctIntuneWordReport

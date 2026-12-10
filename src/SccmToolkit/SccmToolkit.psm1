@@ -4547,6 +4547,140 @@ function Export-SctCombinedReport {
 
 # Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
 # Get-SctWorstStatus, Get-SctRowValue) are left out on purpose.
+function Get-SctLeftBehind {
+    <#
+    .SYNOPSIS
+    From an Intune pack run, lists what still ties the organisation to Configuration Manager and Active Directory.
+
+    .DESCRIPTION
+    WHO IT IS FOR: the report written after a move off Configuration Manager (scenario Intune). It answers one
+    question: is anything still hanging on to the old world? The lines and their sources were chosen by the
+    maintainer on 2026-12-09:
+
+      Devices still tied to the site          test MP.CMMIG.2001 (co-managed, or Configuration Manager only)
+      Devices still hybrid joined             test MP.CMMIG.3005
+      Users still synchronised                test MP.CMMIG.3004
+      Group Policy not carried over           tests MP.CMMIG.4014 and MP.CMMIG.4016
+      Configuration Manager client installed  device check SCT.DEV.017, read from -DeviceResultPath
+
+    HOW: no new read of the tenant. The numbers are taken from the result text of those tests, by the fixed
+    wording the tests in this repository write (a unit test pins each wording). When a test did not run, ended
+    as could-not-run, or its text is not recognised, the line says "Could not tell" rather than guess.
+
+    States: Done, Still to do, Could not tell, Not checked (the client line when no device results are given).
+
+    TO REVISIT after real runs (docs/07, item 14): whether Intune itself can show that the client is still
+    installed, so the client line does not depend on the device module.
+
+    .PARAMETER PackResult
+    Rows of a pack run (Id, Result, Detail, and Recommendation when the run script wrote it).
+
+    .PARAMETER DeviceResultPath
+    Folder of the device module's result files (<computer name>.json). Optional.
+
+    .EXAMPLE
+    Get-SctLeftBehind -PackResult (Get-Content .\results.json -Raw | ConvertFrom-Json) | Format-Table Item, State, Found
+
+    .OUTPUTS
+    One object per line: Item, State, Found, WhatToDo, Source.
+
+    .NOTES
+    Not yet run on the results of a real tenant.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]] $PackResult,
+        [string] $DeviceResultPath
+    )
+    $byId = @{}
+    foreach ($row in @($PackResult)) { if ($null -ne $row -and $row.PSObject.Properties['Id']) { $byId["$($row.Id)"] = $row } }
+    $get = {
+        param([string] $Id, [string] $Name)
+        if (-not $byId.ContainsKey($Id)) { return '' }
+        $p = $byId[$Id].PSObject.Properties[$Name]
+        if ($null -eq $p) { return '' }
+        "$($p.Value)"
+    }
+    $line = {
+        param([string] $Item, [string] $State, [string] $Found, [string] $WhatToDo, [string] $Source)
+        [pscustomobject]@{ Item = $Item; State = $State; Found = $Found; WhatToDo = $WhatToDo; Source = $Source }
+    }
+    # Why a test's result cannot be used: it was not in the run, or it did not end in a judgement.
+    $unusable = {
+        param([string] $Id)
+        if (-not $byId.ContainsKey($Id)) { return "Test $Id is not in these results." }
+        $result = & $get $Id 'Result'
+        if ($result -in @('Error', 'NotRun')) { return "Test $Id ended as $result." }
+        if ((& $get $Id 'Detail') -match 'could not run') { return "Test $Id could not read what it needs; its own row says why." }
+        ''
+    }
+    $out = New-Object System.Collections.Generic.List[object]
+
+    # 1. Devices still tied to the site (2001)
+    $id = 'MP.CMMIG.2001'; $item = 'Devices still tied to the site'; $why = & $unusable $id; $detail = & $get $id 'Detail'
+    if ($why) { $out.Add((& $line $item 'Could not tell' $why '' $id)) }
+    elseif ($detail -match 'co-managed\) \| (\d+)' ) {
+        $co = [int]$Matches[1]; $attached = 0
+        if ($detail -match 'tenant attach \| (\d+)') { $attached = [int]$Matches[1] }
+        if (($co + $attached) -eq 0) { $out.Add((& $line $item 'Done' 'No Windows device in Intune is co-managed or managed by Configuration Manager only.' '' $id)) }
+        else { $out.Add((& $line $item 'Still to do' "$co co-managed and $attached managed by Configuration Manager only (seen through tenant attach)." 'Move the remaining workloads of co-managed devices to Intune, enrol the devices Configuration Manager still manages alone, then remove the client. The site cannot be retired while either number is above zero.' $id)) }
+    }
+    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognised." '' $id)) }
+
+    # 2. Devices still hybrid joined (3005)
+    $id = 'MP.CMMIG.3005'; $item = 'Devices still hybrid joined'; $why = & $unusable $id; $detail = & $get $id 'Detail'; $result = & $get $id 'Result'
+    if ($why) { $out.Add((& $line $item 'Could not tell' $why '' $id)) }
+    elseif ($result -eq 'Passed') { $out.Add((& $line $item 'Done' 'No enabled Windows device is Microsoft Entra hybrid joined.' '' $id)) }
+    elseif ($detail -match '^(\d+) of (\d+) enabled Windows devices') { $out.Add((& $line $item 'Still to do' "$($Matches[1]) of $($Matches[2]) enabled Windows devices are Microsoft Entra hybrid joined." (& $get $id 'Recommendation') $id)) }
+    elseif ($result -eq 'Skipped') { $out.Add((& $line $item 'Could not tell' 'Microsoft Entra ID holds no enabled Windows device objects, so there was nothing to judge.' '' $id)) }
+    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognised." '' $id)) }
+
+    # 3. Users still synchronised (3004)
+    $id = 'MP.CMMIG.3004'; $item = 'Users still synchronised from Active Directory'; $why = & $unusable $id; $detail = & $get $id 'Detail'
+    if ($why) { $out.Add((& $line $item 'Could not tell' $why '' $id)) }
+    elseif ($detail -match 'Users synchronised from Active Directory \| (\d+)') {
+        $users = [int]$Matches[1]
+        if ($users -eq 0) { $out.Add((& $line $item 'Done' 'No user is synchronised from Active Directory.' '' $id)) }
+        else { $out.Add((& $line $item 'Still to do' "$users user(s) are synchronised from Active Directory." 'These accounts are still managed in Active Directory. Retiring Active Directory means converting them to cloud accounts first. If the organisation keeps Active Directory on purpose, this line stays as it is.' $id)) }
+    }
+    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognised." '' $id)) }
+
+    # 4. Group Policy not carried over (4014 and 4016)
+    $id = 'MP.CMMIG.4014'; $item = 'Group Policy not carried over'; $why = & $unusable $id; $detail = & $get $id 'Detail'; $source = 'MP.CMMIG.4014, MP.CMMIG.4016'
+    if ($why) { $out.Add((& $line $item 'Could not tell' $why '' $source)) }
+    elseif ($detail -match '^No Group Policy object has been imported') { $out.Add((& $line $item 'Could not tell' 'No Group Policy object has been imported into Group Policy analytics, so Intune cannot say what is left. An organisation with no Group Policy at all can ignore this line.' (& $get $id 'Recommendation') $source)) }
+    else {
+        $id2 = 'MP.CMMIG.4016'; $why2 = & $unusable $id2; $detail2 = & $get $id2 'Detail'
+        if ($why2) { $out.Add((& $line $item 'Could not tell' $why2 '' $source)) }
+        elseif ($detail2 -match '^Intune supports every setting') { $out.Add((& $line $item 'Done' 'Every setting in the imported Group Policy objects has an Intune equivalent. (Whether each has been configured in Intune is not read.)' '' $source)) }
+        elseif ($detail2 -match '^(\d+) setting\(s\) in (\d+) of (\d+) imported') { $out.Add((& $line $item 'Still to do' "$($Matches[1]) setting(s) in $($Matches[2]) of $($Matches[3]) imported Group Policy object(s) have no Intune equivalent." 'Decide for each setting: no longer needed, covered another way (a script, a Win32 app, a custom profile), or a reason to keep some devices on Group Policy for now.' $source)) }
+        else { $out.Add((& $line $item 'Could not tell' "The text of test $id2 was not recognised." '' $source)) }
+    }
+
+    # 5. Configuration Manager client still installed (device check SCT.DEV.017)
+    $item = 'Configuration Manager client still installed'; $source = 'SCT.DEV.017 (device module)'
+    if (-not $DeviceResultPath) {
+        $out.Add((& $line $item 'Not checked' 'No device results were given. Intune was not asked; this line comes from the device module.' 'Run the device module on the devices (docs/10-device-checks.md) and give the folder of its result files.' $source))
+    }
+    elseif (-not (Test-Path -LiteralPath $DeviceResultPath)) { throw "Folder not found: $DeviceResultPath" }
+    else {
+        $devices = 0; $installed = 0; $leftovers = 0
+        foreach ($file in @(Get-ChildItem -LiteralPath $DeviceResultPath -Filter '*.json' -File)) {
+            try { $doc = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json } catch { continue }
+            if ($null -eq $doc -or $null -eq $doc.PSObject.Properties['Results']) { continue }
+            $row = @(@($doc.Results) | Where-Object { "$($_.Id)" -eq 'SCT.DEV.017' }) | Select-Object -First 1
+            if ($null -eq $row) { continue }
+            $devices++
+            if ("$($row.Status)" -eq 'Info') { $installed++ }
+            elseif ("$($row.Status)" -eq 'Warning') { $leftovers++ }
+        }
+        if ($devices -eq 0) { $out.Add((& $line $item 'Could not tell' 'No device result file in the folder holds check SCT.DEV.017.' '' $source)) }
+        elseif (($installed + $leftovers) -eq 0) { $out.Add((& $line $item 'Done' "None of the $devices device(s) that reported has the client or its leftovers. Devices that did not report are not counted." '' $source)) }
+        else { $out.Add((& $line $item 'Still to do' "Of $devices device(s) that reported: the client is installed on $installed, and $leftovers more have leftovers of it." 'Remove the client with the device module (RemoveClient and its clean-up changes, only when named), after the device is managed by Intune.' $source)) }
+    }
+    $out.ToArray()
+}
+
 function Export-SctIntuneReport {
     <#
     .SYNOPSIS
@@ -4560,7 +4694,9 @@ function Export-SctIntuneReport {
     READS: the results.json that Invoke-CmMigrationPack.ps1 writes (rows with Id, Title, Result, Severity,
     Detail). Rows MP.CMMIG.9xxx (imported site checks) are left out: this page is about the tenant.
 
-    THE PAGE: counts per result; "What needs attention" (Failed, then Investigate, most severe first); then every
+    THE PAGE: counts per result; with -IncludeLeftBehind, "Left behind" (Get-SctLeftBehind: what still ties the
+    organisation to Configuration Manager and Active Directory); "What needs attention" (Failed, then
+    Investigate, most severe first, with "What to do" when the results carry a Recommendation); then every
     test under its theme. Maester's own words are kept: Passed, Failed, Investigate, Skipped, Error, NotRun.
     No score is calculated.
 
@@ -4573,8 +4709,18 @@ function Export-SctIntuneReport {
     .PARAMETER Title
     The page's heading.
 
+    .PARAMETER IncludeLeftBehind
+    Add the "Left behind" section. Meant for the report after the move; while co-managed every line would
+    read "Still to do".
+
+    .PARAMETER DeviceResultPath
+    Folder of the device module's result files, for the "client still installed" line of "Left behind".
+
     .EXAMPLE
     Export-SctIntuneReport -PackResultPath .\Output\20261208-130000\results.json -Path .\intune.html
+
+    .EXAMPLE
+    Export-SctIntuneReport -PackResultPath .\results.json -Path .\intune.html -IncludeLeftBehind -DeviceResultPath \\server\share\DeviceResults
 
     .OUTPUTS
     The file written.
@@ -4587,7 +4733,9 @@ function Export-SctIntuneReport {
     param(
         [Parameter(Mandatory = $true)][string] $PackResultPath,
         [Parameter(Mandatory = $true)][string] $Path,
-        [string] $Title = 'Intune and Microsoft Entra readiness'
+        [string] $Title = 'Intune and Microsoft Entra readiness',
+        [switch] $IncludeLeftBehind,
+        [string] $DeviceResultPath
     )
     $packFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackResultPath)
     if (-not (Test-Path -LiteralPath $packFile)) { throw "Pack results file not found: $packFile" }
@@ -4613,7 +4761,7 @@ function Export-SctIntuneReport {
     [void]$b.AppendLine('<!DOCTYPE html>')
     [void]$b.AppendLine('<html lang="en"><head><meta charset="utf-8">')
     [void]$b.AppendLine("<title>$(& $encode $Title)</title>")
-    [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Failed,.Error{color:#a4262c;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped,.NotRun{color:#005a9e;font-weight:600}.Passed{color:#0b6a0b}.note{color:#555;font-size:.85rem}.id{color:#555;font-size:.8rem}</style>')
+    [void]$b.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem .6rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Failed,.Error{color:#a4262c;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped,.NotRun{color:#005a9e;font-weight:600}.Passed,.Done{color:#0b6a0b}.Done{font-weight:600}.Stilltodo{color:#a4262c;font-weight:600}.Couldnottell{color:#5c2e91;font-weight:600}.Notchecked{color:#005a9e;font-weight:600}.note{color:#555;font-size:.85rem}.id{color:#555;font-size:.8rem}</style>')
     [void]$b.AppendLine('</head><body>')
     [void]$b.AppendLine("<h1>$(& $encode $Title)</h1>")
     [void]$b.AppendLine("<p class=`"note`">What Intune and Microsoft Entra ID show, from one read-only run of the Maester pack. $($pack.Count) tests. Nothing was changed.</p>")
@@ -4624,15 +4772,42 @@ function Export-SctIntuneReport {
     }
     [void]$b.AppendLine('</p>')
 
+    # Markdown links in a recommendation become real links; everything else is encoded.
+    $rich = {
+        param($text)
+        $html = & $plain $text
+        [regex]::Replace($html, '\[([^\]]+)\]\((https://[^\s)]+)\)', '<a href="$2">$1</a>')
+    }
+    if ($IncludeLeftBehind) {
+        $leftArgs = @{ PackResult = $pack }
+        if ($DeviceResultPath) { $leftArgs['DeviceResultPath'] = $DeviceResultPath }
+        [void]$b.AppendLine('<h2>Left behind</h2>')
+        [void]$b.AppendLine('<p class="note">Is anything still hanging on to Configuration Manager or Active Directory? Each line is taken from a test further down. "Could not tell" means the test could not answer, not that all is well.</p>')
+        [void]$b.AppendLine('<table><thead><tr><th>Item</th><th>State</th><th>What was found</th><th>What to do</th><th>From</th></tr></thead><tbody>')
+        foreach ($left in @(Get-SctLeftBehind @leftArgs)) {
+            [void]$b.AppendLine("<tr><td>$(& $encode $left.Item)</td><td class=`"$(($left.State) -replace ' ', '')`">$(& $encode $left.State)</td><td>$(& $plain $left.Found)</td><td>$(& $rich $left.WhatToDo)</td><td class=`"id`">$(& $encode $left.Source)</td></tr>")
+        }
+        [void]$b.AppendLine('</tbody></table>')
+    }
+    $hasAdvice = @($pack | Where-Object { $null -ne $_.PSObject.Properties['Recommendation'] -and "$($_.Recommendation)" }).Count -gt 0
+
     [void]$b.AppendLine('<h2>What needs attention</h2>')
     $attention = @($pack | Where-Object { [string]$_.Result -in @('Failed', 'Investigate', 'Error') } |
             Sort-Object -Property @{ Expression = { & $rankOf $resultRank $_.Result } }, @{ Expression = { & $rankOf $severityRank $_.Severity } }, @{ Expression = { [string]$_.Id } })
     if ($attention.Count -eq 0) { [void]$b.AppendLine('<p>No test ended as Failed, Investigate or Error.</p>') }
     else {
         [void]$b.AppendLine('<p class="note">Failed: the test read the tenant and found something to fix. Investigate: a person has to look, either because the answer depends on your plans or because the test could not read what it needed (the text says which).</p>')
-        [void]$b.AppendLine('<table><thead><tr><th>Result</th><th>Severity</th><th>Test</th><th>What was found</th></tr></thead><tbody>')
+        $adviceHead = ''
+        if ($hasAdvice) { $adviceHead = '<th>What to do</th>' }
+        [void]$b.AppendLine("<table><thead><tr><th>Result</th><th>Severity</th><th>Test</th><th>What was found</th>$adviceHead</tr></thead><tbody>")
         foreach ($row in $attention) {
-            [void]$b.AppendLine("<tr><td class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</td><td>$(& $encode $row.Severity)</td><td>$(& $encode $row.Title)<br><span class=`"id`">$(& $encode $row.Id)</span></td><td>$(& $plain $row.Detail)</td></tr>")
+            $adviceCell = ''
+            if ($hasAdvice) {
+                $advice = ''
+                if ($null -ne $row.PSObject.Properties['Recommendation']) { $advice = "$($row.Recommendation)" }
+                $adviceCell = "<td>$(& $rich $advice)</td>"
+            }
+            [void]$b.AppendLine("<tr><td class=`"$(& $encode $row.Result)`">$(& $encode $row.Result)</td><td>$(& $encode $row.Severity)</td><td>$(& $encode $row.Title)<br><span class=`"id`">$(& $encode $row.Id)</span></td><td>$(& $plain $row.Detail)</td>$adviceCell</tr>")
         }
         [void]$b.AppendLine('</tbody></table>')
     }
@@ -4678,4 +4853,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Get-SctLeftBehind, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory

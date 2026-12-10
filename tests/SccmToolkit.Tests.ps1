@@ -1696,3 +1696,73 @@ Describe 'Export-SctApplicationInventory (draft)' {
         (Get-Content (Join-Path $TestDrive 'inv3\applications.csv') -Raw) | Should -Match '^Application,Version'
     }
 }
+
+Describe 'Get-SctLeftBehind' {
+    BeforeAll {
+        $script:LeftRows = @(
+            [pscustomobject]@{ Id = 'MP.CMMIG.2001'; Result = 'Passed'; Detail = "Intune lists 6 Windows devices.`n`n| Managed by | Devices |`n| --- | --- |`n| Configuration Manager and Intune (co-managed) | 3 |`n| Configuration Manager only, shown through tenant attach | 1 |`n| Intune only | 2 |`n| Other or unknown | 0 |"; Recommendation = '' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.3005'; Result = 'Investigate'; Detail = '2 of 4 enabled Windows devices (50%) are Microsoft Entra hybrid joined. Each still needs a domain controller.'; Recommendation = 'Plan the move of each device.' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.3004'; Result = 'Passed'; Detail = "Directory synchronisation from Active Directory is **off**.`n`n| What | Value |`n| --- | --- |`n| Last synchronisation | never |`n| Users synchronised from Active Directory | 0 |"; Recommendation = '' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.4014'; Result = 'Passed'; Detail = '3 Group Policy object(s) have been imported into Group Policy analytics; 2 of them were linked.'; Recommendation = '' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.4016'; Result = 'Passed'; Detail = '34 setting(s) in 2 of 3 imported Group Policy object(s) have no Intune equivalent according to Group Policy analytics.'; Recommendation = '' }
+        )
+    }
+    It 'reads each line from the wording of its test' {
+        $lines = @(Get-SctLeftBehind -PackResult $script:LeftRows)
+        $lines.Count | Should -Be 5
+        $lines[0].State | Should -Be 'Still to do'
+        $lines[0].Found | Should -Match '^3 co-managed and 1 managed by Configuration Manager only'
+        $lines[1].State | Should -Be 'Still to do'
+        $lines[1].Found | Should -Match '^2 of 4 enabled'
+        $lines[1].WhatToDo | Should -Be 'Plan the move of each device.'
+        $lines[2].State | Should -Be 'Done'
+        $lines[3].State | Should -Be 'Still to do'
+        $lines[3].Found | Should -Match '^34 setting\(s\) in 2 of 3'
+        $lines[4].State | Should -Be 'Not checked'
+    }
+    It 'says Could not tell, never Done, when a test is missing, could not run or reads differently' {
+        @(Get-SctLeftBehind -PackResult @() | Where-Object { $_.State -eq 'Done' }).Count | Should -Be 0
+        $rows = @(
+            [pscustomobject]@{ Id = 'MP.CMMIG.2001'; Result = 'Investigate'; Detail = 'To verify: this test could not run. Forbidden.' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.3005'; Result = 'Skipped'; Detail = 'Microsoft Entra ID holds no enabled Windows device objects.' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.3004'; Result = 'Passed'; Detail = 'some other wording' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.4014'; Result = 'Investigate'; Detail = 'No Group Policy object has been imported into Group Policy analytics, so Intune cannot yet say.' }
+        )
+        $lines = @(Get-SctLeftBehind -PackResult $rows)
+        @($lines | Select-Object -First 4 | Where-Object { $_.State -ne 'Could not tell' }).Count | Should -Be 0
+    }
+    It 'counts the client line from device result files' {
+        $folder = Join-Path $TestDrive 'left-devices'
+        $null = New-Item -ItemType Directory -Path $folder
+        Set-Content -LiteralPath (Join-Path $folder 'PC1.json') -Value '{"ComputerName":"PC1","Results":[{"Id":"SCT.DEV.017","Status":"Info"}]}'
+        Set-Content -LiteralPath (Join-Path $folder 'PC2.json') -Value '{"ComputerName":"PC2","Results":[{"Id":"SCT.DEV.017","Status":"Warning"}]}'
+        Set-Content -LiteralPath (Join-Path $folder 'PC3.json') -Value '{"ComputerName":"PC3","Results":[{"Id":"SCT.DEV.017","Status":"Pass"}]}'
+        $line = @(Get-SctLeftBehind -PackResult @() -DeviceResultPath $folder)[4]
+        $line.State | Should -Be 'Still to do'
+        $line.Found | Should -Match 'Of 3 device\(s\) that reported: the client is installed on 1, and 1 more'
+    }
+    It 'still finds, in the pack''s own test files, the wording it reads (change both together)' {
+        $tests = Join-Path $PSScriptRoot '..\maester-pack\configmgr-migration\tests'
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.2001.ps1') -Raw) | Should -Match ([regex]::Escape('(co-managed) | $($counts.CoManaged) |'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.2001.ps1') -Raw) | Should -Match ([regex]::Escape('tenant attach | $($counts.TenantAttachedOnly) |'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.3005.ps1') -Raw) | Should -Match ([regex]::Escape('"$($hybrid.Count) of $($devices.Count) enabled Windows devices'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.3004.ps1') -Raw) | Should -Match ([regex]::Escape('Users synchronised from Active Directory | $($synced.Count) |'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.4014.ps1') -Raw) | Should -Match ([regex]::Escape('"No Group Policy object has been imported'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.4016.ps1') -Raw) | Should -Match ([regex]::Escape('"Intune supports every setting'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.4016.ps1') -Raw) | Should -Match ([regex]::Escape('"$sum setting(s) in $($rows.Count) of $($reports.Count) imported'))
+        (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\maester-pack\configmgr-migration\helpers\Add-CmMigrationCouldNotRun.ps1') -Raw) | Should -Match 'could not run'
+    }
+}
+
+Describe 'Export-SctIntuneReport: Left behind and What to do' {
+    It 'adds both when asked and when the rows carry a recommendation, with links made clickable' {
+        $file = Join-Path $TestDrive 'pack-advice.json'
+        Set-Content -LiteralPath $file -Value '[{"Id":"MP.CMMIG.4002","Title":"A compliance policy exists","Result":"Failed","Severity":"High","Detail":"None found.","Recommendation":"Create one: [Compliance policies](https://learn.microsoft.com/intune/x) <now>"}]'
+        $page = Get-Content -LiteralPath (Export-SctIntuneReport -PackResultPath $file -Path (Join-Path $TestDrive 'advice.html') -IncludeLeftBehind).FullName -Raw
+        $page | Should -Match '<h2>Left behind</h2>'
+        $page | Should -Match '<th>What to do</th>'
+        $page | Should -Match '<a href="https://learn.microsoft.com/intune/x">Compliance policies</a> &lt;now&gt;'
+        $plain = Get-Content -LiteralPath (Export-SctIntuneReport -PackResultPath $file -Path (Join-Path $TestDrive 'plain.html')).FullName -Raw
+        $plain | Should -Not -Match 'Left behind'
+    }
+}

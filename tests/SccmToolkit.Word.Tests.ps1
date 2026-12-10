@@ -62,3 +62,44 @@ Describe 'Export-SctWordReport' {
         (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\SccmToolkit.Word\SctWordWriter.ps1') -Raw) | Should -Match 'Commit:\s+[0-9a-f]{7}'
     }
 }
+
+Describe 'Export-SctIntuneWordReport and the Intune section of Export-SctWordReport' {
+    BeforeAll {
+        $script:PackFile = Join-Path $TestDrive 'pack.json'
+        Set-Content -LiteralPath $script:PackFile -Value '[{"Id":"MP.CMMIG.4002","Title":"A compliance policy exists","Result":"Failed","Severity":"High","Detail":"None found & <none>.","Recommendation":"Create one: [Compliance policies](https://learn.microsoft.com/intune/x)"},{"Id":"MP.CMMIG.2001","Title":"Devices are counted","Result":"Passed","Severity":"Info","Detail":"| Managed by | Devices |\n| --- | --- |\n| Intune only | 2 |"},{"Id":"MP.CMMIG.9001","Title":"Site version","Result":"Passed","Severity":"Medium","Detail":"site row"}]'
+        $script:ReadDocx = {
+            param($file)
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
+            try { $reader = New-Object System.IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq 'word/document.xml' }).Open()); $text = $reader.ReadToEnd(); $reader.Dispose() } finally { $zip.Dispose() }
+            $text
+        }
+    }
+    It 'writes the Intune document: valid XML, left behind, what to do, no site rows' {
+        $left = @([pscustomobject]@{ Item = 'Devices still tied to the site'; State = 'Still to do'; Found = '3 co-managed'; WhatToDo = 'Move them.'; Source = 'MP.CMMIG.2001' })
+        $out = Join-Path $TestDrive 'Intune.docx'
+        Export-SctIntuneWordReport -PackResultPath $script:PackFile -Path $out -LeftBehind $left -PreparedFor 'Contoso' | Out-Null
+        $xml = & $script:ReadDocx $out
+        { [xml]$xml } | Should -Not -Throw
+        $xml | Should -Match 'Left behind'
+        $xml | Should -Match 'Still to do'
+        $xml | Should -Match 'Compliance policies \(https://learn.microsoft.com/intune/x\)'
+        $xml | Should -Match 'None found &amp; &lt;none&gt;'
+        $xml | Should -Match 'Managed by: Devices'
+        $xml | Should -Not -Match 'MP\.CMMIG\.9001'
+    }
+    It 'leaves the Left behind section out when no lines are given' {
+        $out = Join-Path $TestDrive 'Intune2.docx'
+        Export-SctIntuneWordReport -PackResultPath $script:PackFile -Path $out | Out-Null
+        (& $script:ReadDocx $out) | Should -Not -Match 'Left behind'
+    }
+    It 'adds the Intune tests that need attention to the site document when -PackResultPath is given' {
+        $rows = @([pscustomobject]@{ Id = 'SCT.SITE.001'; Name = 'Site version'; Area = 'Site'; Priority = 'Medium'; Status = 'Pass'; Summary = 'ok'; SiteCode = 'CON'; Verified = $false })
+        $out = Join-Path $TestDrive 'Co.docx'
+        Export-SctWordReport -Result $rows -PackResultPath $script:PackFile -Path $out | Out-Null
+        $xml = & $script:ReadDocx $out
+        { [xml]$xml } | Should -Not -Throw
+        $xml | Should -Match 'Intune and Microsoft Entra'
+        $xml | Should -Match 'A compliance policy exists \(MP\.CMMIG\.4002\)'
+    }
+}

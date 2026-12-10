@@ -2,6 +2,25 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+## Intune report: left behind, what to do, Word: site module 0.16.0, Word module 0.2.0 (unreleased, not yet used on real results)
+
+- **"What to do" per finding (Intune and Entra tests).** `Invoke-CmMigrationPack.ps1` writes two more fields on every row
+  of `results.json` and `results.csv`: `Recommendation` (the "Remediation action" section of the test's own page) and
+  `Links` (its "Related links"). The Intune page and the Word documents show it beside what was found. The imported site
+  rows carry only a pointer to the check reference: a "what to do" per site check is not written yet.
+- **"Left behind"** (maintainer's choice of lines, 2026-12-09): new `Get-SctLeftBehind` and `Export-SctIntuneReport
+  -IncludeLeftBehind [-DeviceResultPath]`. Five lines, each Done, Still to do, Could not tell or Not checked: devices
+  still tied to the site, devices still hybrid joined, users still synchronised, Group Policy not carried over,
+  Configuration Manager client still installed (from device results). No new read of the tenant: the numbers come from
+  the wording of tests 2001, 3004, 3005, 4014 and 4016, which a unit test pins.
+- **Word.** New `Export-SctIntuneWordReport` (Intune.docx: cover, counts, left behind, what needs attention with what to
+  do, every test by theme). `Export-SctWordReport -PackResultPath` adds the Intune tests that need attention to the site
+  document.
+- `Export-SccmReportSet.ps1`: scenario Intune now writes the "Left behind" section and `Intune.docx` (unless `-NoWord`);
+  scenario CoManagement puts the Intune findings into `Assessment.docx`.
+- Pack README: the install command right after a release needs `-Version <tag> -IncludeRecent` (seen with another pack
+  of the same maintainer on 2026-12-09).
+
 ## Reports for three scenarios: site module 0.15.0, pack 0.5.1 (unreleased, not yet used on real results)
 
 - `Export-SccmReportSet.ps1 -Scenario Site | CoManagement | Intune` (picked from the files given when left out).

@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-In Monitoring > Client Status, sort the inactive clients by last activity. Remove records of devices that no longer exist (or let the maintenance task Delete Inactive Client Discovery Data do it), and repair the clients on devices that do. Settle this before the migration is planned: the count of real devices to move depends on it. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/manage/monitor-clients).
+Remove the records of devices that no longer exist: Monitoring > Client Status, sorted by last activity, or let the maintenance task Delete Inactive Client Discovery Data do it. Do not spend time repairing the client on a device that is going to Intune; enrol that device instead. Use what is left as the count of real devices to move. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/clients/manage/monitor-clients).
 
 <!--- Results --->
 %TestResult%

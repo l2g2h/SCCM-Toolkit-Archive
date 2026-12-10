@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Turn on the site signing and encryption options that are off: Administration > Site Configuration > Sites > Properties > Signing and Encryption ("Require signing", "Require SHA-256", "Use encryption"). Check first that no client older than the options allow is still in use, because such clients stop communicating. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption).
+Turn on all three site options now: Administration > Site Configuration > Sites > Properties > Signing and Encryption ("Require signing", "Require SHA-256", "Use encryption"). Every supported client handles them. Do not hold the site back for an old client that cannot: move that device to Intune instead, as a co-managed device whose client is delivered by Intune, which is also less work to keep running. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/security/plan-for-security#signing-and-encryption).
 
 <!--- Results --->
 %TestResult%

@@ -621,6 +621,20 @@ Describe 'Invoke-SccmAssessment.ps1 (the one-command run script)' {
         @(Import-SctResult (Join-Path $run[0].FullName 'results.json')).Count | Should -Be $rows.Count
         @(Import-Csv (Join-Path $run[0].FullName 'results.csv')).Count | Should -Be $rows.Count
         (Get-Content (Join-Path $run[0].FullName 'summary.md') -Raw) | Should -Match 'site code: CON'
+        # The site documentation is written on every run unless -NoDocumentation is given.
+        Join-Path $run[0].FullName 'documentation\index.html' | Should -Exist
+        Join-Path $run[0].FullName 'documentation\data\collections.csv' | Should -Exist
+        (Get-Content (Join-Path $run[0].FullName 'summary.md') -Raw) | Should -Match 'documentation\\index\.html'
+    }
+    It 'leaves the site documentation out with -NoDocumentation' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM SMS_Site ') { [pscustomobject]@{ SiteCode = 'CON'; Version = '5.00.9141.1000'; BuildNumber = 9141; Type = 2 } }
+        }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $out = Join-Path $TestDrive 'OutputNoDoc'
+        & (Join-Path $PSScriptRoot '..\Invoke-SccmAssessment.ps1') -SiteCode CON -OutputRoot $out -Quiet -NoDocumentation 6>$null 3>$null | Out-Null
+        $run = @(Get-ChildItem -LiteralPath $out -Directory)
+        Join-Path $run[0].FullName 'documentation' | Should -Not -Exist
     }
 }
 

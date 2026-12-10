@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-If every client can reach content with its computer account, or through Enhanced HTTP, remove the network access account: Administration > Site Configuration > Sites > Configure Site Components > Software Distribution > Network access account. If it is still needed (workgroup computers, or task sequences on devices not yet joined), give it only the right to read the distribution point shares, never administrative rights, and plan its removal. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account).
+Turn on Enhanced HTTP (or HTTPS) and remove the network access account: Administration > Site Configuration > Sites > Configure Site Components > Software Distribution > Network access account. Every client can read the password of this account, so it is a known way to steal a domain credential. After removing it, disable the account or change its password, because clients keep a copy of the old one. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account).
 
 <!--- Results --->
 %TestResult%

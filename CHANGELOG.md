@@ -11,6 +11,8 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   needs attention" (Fail and Warning rows); `Export-SccmReportSet.ps1` passes it.
 - Pack 0.5.2: the "Remediation action" of each imported site test page now holds that text, so Maester's report and
   the `Recommendation` field of the run script's rows carry it.
+- Reviewed and set by the maintainer so far (2026-12-09): ACCT.001, ACCT.002, BG.001, CLIENT.001; the others are
+  still drafts.
 - Site module 0.17.1: the HTML findings page shows it under each Fail or Warning finding. Not in the saved results
   file: the text comes from the module at report time, so a wording change reaches old runs too.
 

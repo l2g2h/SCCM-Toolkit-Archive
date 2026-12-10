@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-For each Active Directory discovery method that names an account, check whether the site server computer account can read that location instead; if it can, clear the named account. If a named account must stay, give it read access to that container only, and record it so it is removed when the site is retired: Administration > Hierarchy Configuration > Discovery Methods. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts).
+Record each named discovery account and confirm it has read access to its search location only: Administration > Hierarchy Configuration > Discovery Methods. A named account is normal where the site reads another forest. When devices leave Active Directory, turn the discovery method off altogether; the account is then no longer needed and can be disabled. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts).
 
 <!--- Results --->
 %TestResult%

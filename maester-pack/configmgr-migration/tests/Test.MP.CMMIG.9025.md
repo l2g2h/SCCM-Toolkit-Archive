@@ -11,7 +11,7 @@ How the toolkit's words appear here: Pass is Passed; Fail and Warning are both F
 
 #### Remediation action
 
-Open Administration > Hierarchy Configuration > Boundary Groups and sort by Member Count and Site System Count. Add boundaries or site systems to a group that lacks them, or delete a group nothing uses. A group with boundaries and no site systems leaves its clients without a content source unless a neighbour or the default site boundary group covers them. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups).
+For a site that is being migrated or retired, leave empty boundary groups alone and fix only a group whose clients cannot get content: Administration > Hierarchy Configuration > Boundary Groups, columns Member Count and Site System Count. A group with boundaries and no site systems leaves its clients without a content source unless a neighbour or the default site boundary group covers them. Before deleting any group, check that no deployment or site assignment depends on it. See [Microsoft's documentation](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups).
 
 <!--- Results --->
 %TestResult%
